@@ -6,13 +6,14 @@ import Foundation
 /// an offline backlog) changes what the next suite's client starts from. Clear it in BOTH `setUp`
 /// and `tearDown` of any suite that builds a client.
 ///
-/// 🔴 This isolates suites within ONE test process only. The suite is per USER, so a concurrent
-/// test run in another clone shares it; that cross-process problem is queued in `PENDING_WORK.md`.
+/// The suite name carries the process id under XCTest (`SDKStorageSuite`), so a concurrent test run in
+/// another clone or runner no longer shares it. Leaked `ai.goatech.sdk.xctest.<pid>` plists in
+/// `~/Library/Preferences` are per run and safe to delete.
 ///
 /// Key by key with `removeObject`, the same operation every other suite in this target uses.
 /// `SharedSDKStorageTests` fails if a `StorageKeys` entry is missing from `keys`.
 enum SharedSDKStorage {
-    static let suite = "ai.goatech.sdk"
+    static let suite = StorageIsolation.suiteName
 
     static let keys: [String] = [
         StorageKeys.deviceId, StorageKeys.anonymousId, StorageKeys.identity, StorageKeys.sdkConfig,

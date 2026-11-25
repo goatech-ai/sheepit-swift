@@ -9,8 +9,8 @@ import XCTest
 /// tracks state, and the observer's entry points stand in for the notifications, as in
 /// `ForegroundSessionTests`. Events are read off the live queue, drained before every step that
 /// could flush it (a foreground, a relaunch), so a flush to the stub host never takes one.
-final class SessionConformanceTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class SessionConformanceTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
     private var defaults: UserDefaults { UserDefaults(suiteName: suiteName)! }
     private let storedId = "stored-session-id"
 

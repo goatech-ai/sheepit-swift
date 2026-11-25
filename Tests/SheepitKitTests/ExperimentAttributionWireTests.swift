@@ -4,7 +4,7 @@ import XCTest
 /// S3d — experiment attribution on the wire and in the persisted queue (ingest correctness design
 /// §2.3). Serialization, decode safety and the manager's identity comparison, below the client.
 /// The through-the-client half is `ExperimentAttributionClientTests`.
-final class ExperimentAttributionWireTests: XCTestCase {
+final class ExperimentAttributionWireTests: IsolatedTestCase {
     private static let experimentA = "11111111-1111-4111-8111-111111111111"
     private static let experimentB = "22222222-2222-4222-8222-222222222222"
 

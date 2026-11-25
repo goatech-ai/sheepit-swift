@@ -6,7 +6,7 @@ import XCTest
 /// `config.onEvent`; the clients are constructed but never started, so nothing touches the
 /// network. Wire-level and limiter-clock cases live in `RecordRequestWireTests`; the allowlist
 /// matcher on its own in `RequestTelemetryPolicyTests`.
-final class RecordRequestTests: XCTestCase {
+final class RecordRequestTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()
@@ -118,9 +118,9 @@ final class RecordRequestTests: XCTestCase {
 
         let props = try onlyHTTPError(events)
         XCTAssertEqual(props as NSDictionary, [
-            "url": "https://api.example.com/v1/orders/42",
+            "url": "https://api.example.com/v1/orders/:id",
             "host": "api.example.com",
-            "path": "/v1/orders/42",
+            "path": "/v1/orders/:id",
             "method": "POST",
             "status": 400,
             "latency_ms": 124,
@@ -169,13 +169,13 @@ final class RecordRequestTests: XCTestCase {
         XCTAssertEqual(httpErrors(events).last?["path"] as? String, "/", "an empty path is sent as /")
     }
 
-    func testThePathIsSentVerbatimIncludingPercentEncoding() throws {
+    func testThePathKeepsItsPercentEncodingAndDropsMatrixParameters() throws {
         let (client, events) = makeClient()
         defer { client.destroy() }
 
         client.recordRequest(method: "GET", url: url("https://api.example.com/files/a%2Fb/Report%20Q3;v=2"), status: 404, durationMs: 1)
 
-        XCTAssertEqual(try onlyHTTPError(events)["path"] as? String, "/files/a%2Fb/Report%20Q3;v=2")
+        XCTAssertEqual(try onlyHTTPError(events)["path"] as? String, "/files/a%2Fb/Report%20Q3")
     }
 
     func testATransportFailureIsANetworkFailureWithStatusZeroLikeSdkJs() throws {
@@ -198,8 +198,7 @@ final class RecordRequestTests: XCTestCase {
         XCTAssertEqual(props["error_domain"] as? String, NSURLErrorDomain)
         XCTAssertEqual(props["error_code"] as? Int, NSURLErrorTimedOut)
         XCTAssertEqual(props["aborted"] as? Bool, false)
-        let message = try XCTUnwrap(props["error_message"] as? String)
-        XCTAssertTrue(message.hasPrefix("\(NSURLErrorDomain) \(NSURLErrorTimedOut)"), message)
+        XCTAssertEqual(props["error_message"] as? String, "Network request failed")
         XCTAssertNil(props["response_bytes"])
     }
 
@@ -251,8 +250,51 @@ final class RecordRequestTests: XCTestCase {
 
         let props = try onlyHTTPError(events)
         XCTAssertEqual(props["kind"] as? String, "http_error")
-        XCTAssertEqual(props["error_message"] as? String, "com.example.api 9: Upstream down")
+        XCTAssertEqual(props["error_message"] as? String, "HTTP request failed", "fixed text, never the error's own")
         XCTAssertNil(props["aborted"], "aborted is a transport-failure field, as in sdk-js")
+    }
+
+    func testACollapsedSchemeSendsSchemeOnlyAndReadsSensiblyInTheBreadcrumb() throws {
+        let (client, events) = makeClient(hosts: ["h"])
+        defer { client.destroy() }
+        let crumbs = LockedBox<[SheepitBreadcrumb]>([])
+        client.breadcrumbHookForTesting.value = { crumb in crumbs.mutate { $0.append(crumb) } }
+
+        client.recordRequest(method: "GET", url: url("wss://h/v1/orders/42?t=x"), status: nil, durationMs: 1)
+
+        let props = try onlyHTTPError(events)
+        XCTAssertEqual(props["url"] as? String, "wss:")
+        XCTAssertEqual(props["path"] as? String, "wss:")
+        XCTAssertEqual(try XCTUnwrap(crumbs.get().first { $0.category == "http" }).message, "GET wss: network_failure")
+    }
+
+    func testAUrlInTheErrorNeverReachesTheEvent() throws {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+        let leak = "https://api.example.com/reset/abc123def456ghi789jkl?token=secret"
+
+        client.recordRequest(
+            method: "GET", url: url("https://api.example.com/x"), status: nil, durationMs: 1,
+            error: NSError(domain: "d", code: 1, userInfo: [NSLocalizedDescriptionKey: leak, NSURLErrorFailingURLStringErrorKey: leak])
+        )
+
+        let props = try onlyHTTPError(events)
+        XCTAssertEqual(props["error_message"] as? String, "Network request failed")
+        for value in props.values {
+            XCTAssertFalse("\(value)".contains("secret"), "\(value)")
+        }
+    }
+
+    /// The limiter keys on the raw path (memory only): two different ids are two failures, even
+    /// though both are sent as `/users/:id`.
+    func testTwoIdsAreTwoFailuresForTheLimiterButOneMaskedPath() {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+
+        client.recordRequest(method: "GET", url: url("https://api.example.com/users/111"), status: 500, durationMs: 1)
+        client.recordRequest(method: "GET", url: url("https://api.example.com/users/222"), status: 500, durationMs: 1)
+
+        XCTAssertEqual(httpErrors(events).compactMap { $0["path"] as? String }, ["/users/:id", "/users/:id"])
     }
 
     func testANegativeResponseSizeIsNotSent() throws {
@@ -285,7 +327,7 @@ final class RecordRequestTests: XCTestCase {
         }
 
         let messages = httpErrors(events).compactMap { $0["error_message"] as? String }
-        XCTAssertEqual(messages, ["d 1", "d 2", "\(NSURLErrorDomain) \(NSURLErrorBadURL)", "d 3: Visible"])
+        XCTAssertEqual(messages, Array(repeating: "Network request failed", count: 4))
     }
 
     func testNonFiniteAndHugeDurationsDoNotTrap() {
@@ -312,15 +354,16 @@ final class RecordRequestTests: XCTestCase {
                        ["PATCH", "GET", String(repeating: "X", count: SheepitClient.requestTelemetryMaxMethodLength)])
     }
 
-    func testALongPathIsCutTo500Characters() throws {
+    /// Over 256 UTF-16 units the path is replaced, never cut: a cut would expose a token's prefix.
+    func testALongPathIsReplacedNotCut() throws {
         let (client, events) = makeClient()
         defer { client.destroy() }
 
         client.recordRequest(method: "GET", url: url("https://api.example.com/" + String(repeating: "a", count: 5_000)), status: 500, durationMs: 1)
 
         let props = try onlyHTTPError(events)
-        XCTAssertEqual((props["path"] as? String)?.count, SheepitClient.errorCaptureMaxStringLength)
-        XCTAssertEqual((props["url"] as? String)?.count, SheepitClient.errorCaptureMaxStringLength)
+        XCTAssertEqual(props["path"] as? String, "/:id")
+        XCTAssertEqual(props["url"] as? String, "https://api.example.com/:id")
     }
 
     // MARK: - The SDK's own API is never recorded
@@ -470,9 +513,9 @@ final class RecordRequestTests: XCTestCase {
         XCTAssertEqual(httpErrors(events).compactMap { $0["host"] as? String }, ["good.example.com"])
     }
 
-    /// The limiter runs before the error text is built: a repeat suppressed in a tight loop never
-    /// describes its error. `SelfDescribingFailure.description` is what `BoundedDescription` calls.
-    func testASuppressedRepeatNeverDescribesItsError() {
+    /// `error_message` is fixed text: the error's own description is never called, so a URL in it
+    /// cannot reach the event. `SelfDescribingFailure.description` is what would be called.
+    func testTheErrorsOwnDescriptionIsNeverReadOrSent() {
         let (client, events) = makeClient()
         defer { client.destroy() }
         let described = LockedBox(0)
@@ -483,7 +526,7 @@ final class RecordRequestTests: XCTestCase {
         }
 
         XCTAssertEqual(httpErrors(events).count, 1)
-        XCTAssertEqual(described.get(), 1, "only the one event that was sent built its error text")
+        XCTAssertEqual(described.get(), 0)
     }
 
     // MARK: - Separate limiter from captureError

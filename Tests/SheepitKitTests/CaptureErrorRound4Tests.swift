@@ -5,7 +5,7 @@ import XCTest
 /// `NSObject`-rooted error class printed `<Type: 0x…>` through `NSObject.description`, and the
 /// founder decision to restore Foundation's text when `userInfo` is empty. A crash in these tests
 /// is the regression, not flakiness (mutation evidence: PR body, "Round 4").
-final class CaptureErrorRound4Tests: XCTestCase {
+final class CaptureErrorRound4Tests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

@@ -3,7 +3,7 @@ import XCTest
 
 /// `TeardownFlushes.drain` must fail a test, not hang the run, when a destroyed client's final
 /// flush never finishes.
-final class TeardownFlushesTests: XCTestCase {
+final class TeardownFlushesTests: IsolatedTestCase {
     func testAStuckFlushFailsInsteadOfHanging() async {
         TeardownFlushes.install()
         let stuck = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }

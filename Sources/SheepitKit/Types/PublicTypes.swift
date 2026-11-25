@@ -52,6 +52,15 @@ public struct SheepitConfig: Sendable {
     /// `create()` (2026-09 security follow-up, round 2, finding M2; the mutation bypass is
     /// round 3, finding MF-1).
     public var maxQueueSize: Int
+    /// Maximum persisted offline events, default 500. Clamped to 100...2_000 at initialization
+    /// and consumption; it never limits healthy live delivery. Overflow drops oldest first.
+    /// A reduced limit trims an existing backlog during accepted-client startup.
+    /// Since: 0.12.0.
+    public var maxOfflineQueueSize: Int {
+        didSet { offlineQueueClampRequest = nil }
+    }
+    /// Retain an initializer clamp's requested value for the client's diagnostic bus.
+    var offlineQueueClampRequest: Int?
     /// HTTP attempts per request for the SDK requests that retry in-line. Since 0.10.0 it does NOT
     /// affect device registration, which sends one request per attempt under its own policy
     /// (`Docs/Technical/SDK_DEVICE_REGISTRATION_CONTRACT.md` § 3).
@@ -133,6 +142,7 @@ public struct SheepitConfig: Sendable {
         flushSize: Int = 20,
         configRefreshInterval: TimeInterval = 300,
         maxQueueSize: Int = 1000,
+        maxOfflineQueueSize: Int = 500,
         retryAttempts: Int = 3,
         debug: Bool = false,
         onEvent: (@Sendable (String, [String: Any]?) -> Void)? = nil,
@@ -155,6 +165,8 @@ public struct SheepitConfig: Sendable {
         self.flushSize = flushSize
         self.configRefreshInterval = configRefreshInterval.sanitizedForSleep()
         self.maxQueueSize = max(1, maxQueueSize)
+        self.maxOfflineQueueSize = min(2_000, max(100, maxOfflineQueueSize))
+        self.offlineQueueClampRequest = self.maxOfflineQueueSize == maxOfflineQueueSize ? nil : maxOfflineQueueSize
         self.retryAttempts = retryAttempts
         self.debug = debug
         self.onEvent = onEvent
@@ -445,7 +457,7 @@ enum SDKDefaults {
     /// `publish-sdk-swift.yml` refuses to release on a mismatch. The package
     /// is deliberately on `0.x` while the API settles, and `2.0.0` is reserved
     /// for the first stable release — see the CHANGELOG's "Version policy".
-    static let sdkVersion = "0.11.0"
+    static let sdkVersion = "0.12.0"
     /// Stamped on every ingest batch (`context.sdk.name`) so the dashboard can filter /
     /// triage by which SDK sent a given event. Follows the monorepo directory-name
     /// convention (`sdk-js`, `sdk-server`, `sdk-swift`) and is pinned by

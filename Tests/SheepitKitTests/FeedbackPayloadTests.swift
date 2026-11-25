@@ -4,7 +4,7 @@ import XCTest
 
 /// `FeedbackValidator` (the server's caps, on the device), `MultipartFormData` (exact wire bytes),
 /// `SheepitFeedbackScreenshot` sniffing and `FeedbackImageEncoder`. No network.
-final class FeedbackPayloadTests: XCTestCase {
+final class FeedbackPayloadTests: IsolatedTestCase {
     private let context = FeedbackContext(
         deviceId: "device-1", sessionId: "session-1", userId: "user-1", appVersion: "2.1.0",
         buildNumber: "42", platform: "ios", osVersion: "18.1", deviceModel: "iPhone16,2",

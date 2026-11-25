@@ -3,7 +3,7 @@ import Darwin
 @testable import SheepitKit
 
 /// Unavailable saved cohorts produce an existing-bus diagnostic without identity or token contents.
-final class CrashIdentityDiagnosticTests: XCTestCase {
+final class CrashIdentityDiagnosticTests: IsolatedTestCase {
     func testSidecarInstallFailureHasAStructuredUnavailableOutcome() async throws {
         let directory = CrashFixtures.tempDirectory("cohort-sidecar-failure")
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("current.supplement"),

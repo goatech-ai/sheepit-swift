@@ -10,7 +10,7 @@ import XCTest
 /// `CrashContextDeviceProfileTests.swift`'s own comment). The end-to-end `SheepitClient`
 /// tests below exercise the real wiring and are guarded with `XCTSkipIf` for the same
 /// reason.
-final class AppLifecycleEventDeciderTests: XCTestCase {
+final class AppLifecycleEventDeciderTests: IsolatedTestCase {
     func testAFreshInstallEmitsInstall() {
         XCTAssertEqual(
             AppLifecycleEventDecider.decide(storedVersion: nil, currentVersion: "1.0", didMintDeviceId: true),
@@ -60,8 +60,8 @@ final class AppLifecycleEventDeciderTests: XCTestCase {
 /// and `StorageKeys.installedAppVersion` directly in the REAL `ai.goatech.sdk` suite —
 /// `SheepitClient` hardcodes that suite, never `InMemoryStorage` — the same pattern
 /// `BeginWorkDiskAndDestroyRaceTests` and `IsFirstSessionPropertyTests` use.
-final class AppInstallAndUpdateEmissionTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     private func restoring(_ key: String, to value: String?, _ body: () -> Void) {
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -7,7 +7,7 @@ import XCTest
 ///     tenancyScopeHash("https://api.sheepit.ai", "production", "lp_pub_aaa_" + "a".repeat(64)) // 9tzqbk
 ///
 /// Regenerate them the same way if either side changes; never from this file's own implementation.
-final class StorageScopeTests: XCTestCase {
+final class StorageScopeTests: IsolatedTestCase {
     func testTheScopeHashMatchesSdkJs() {
         XCTAssertEqual(
             StorageScope.hash(apiUrl: "https://api.sheepit.ai", environment: "production",

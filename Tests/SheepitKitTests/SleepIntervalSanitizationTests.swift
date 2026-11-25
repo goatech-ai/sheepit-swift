@@ -10,7 +10,7 @@ import XCTest
 /// shipped M2 test passed `maxQueueSize: 0` THROUGH the initializer, so it structurally could
 /// not catch this. Every test below exercises the BYPASS — mutate the public var AFTER
 /// construction — not just the initializer.
-final class SleepIntervalSanitizationTests: XCTestCase {
+final class SleepIntervalSanitizationTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     private func makeConfig(crashesEnabled: Bool = false) -> SheepitConfig {
@@ -74,7 +74,7 @@ final class SleepIntervalSanitizationTests: XCTestCase {
     /// The full bypass: `SheepitConfig.init` clamps `maxQueueSize` to 1, but a host mutating
     /// the public var straight back to 0 after construction must still not trap `create()`.
     func testCreateDoesNotTrapWhenMaxQueueSizeIsMutatedToZeroAfterConstruction() {
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)
         let originalLastSeen = defaults.string(forKey: StorageKeys.sessionLastSeen)
         defer {

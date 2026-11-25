@@ -106,12 +106,11 @@ actor Transport {
         // at-least-once: a kill after the server stored a request but before its removal resends
         // it, and the server dedups on `event_id` (founder decision, 2026-09-13).
         //
-        // 🔴 The live queue contributes only what the offline queue has room for. A retryable
-        // failure writes this flush's live events behind the backlog, and the offline queue trims
-        // at `capacity`. What is left behind stays in memory for the next flush.
+        // Offline capacity bounds failed-event retention, never healthy live delivery.
+        // Request chunking below still enforces the normal wire batch limits.
         let backlog = offlineQueue.peek()
         let persisted = Set(backlog.map(\.eventId))
-        let events = backlog + queue.drain(upTo: offlineQueue.capacity - backlog.count)
+        let events = backlog + queue.drain()
         guard !events.isEmpty else { return }
 
         let requests = Transport.groupedBySession(events).flatMap { IngestChunking.chunks($0) }
@@ -122,10 +121,16 @@ actor Transport {
                 continue
             }
             // A retryable failure ends the flush: the rest would meet the same outage or rate
-            // limit. Persisted events are still on disk; only this flush's live events (from the
-            // failed request and the untried ones) are written, behind them, so FIFO order holds.
+            // limit. Persisted events are still on disk. This flush's live events (from the
+            // failed request and the untried ones) go to disk only as far as free capacity
+            // allows, oldest first, behind the backlog; the rest go back to the FRONT of the
+            // in-memory queue. Writing them all to disk would evict the oldest past capacity:
+            // with the defaults (1000 in memory, 500 on disk) one failed flush dropped ~500.
             let unsent = requests[position...].flatMap { $0 }.filter { !persisted.contains($0.eventId) }
-            if !unsent.isEmpty { offlineQueue.enqueue(unsent) }
+            let room = max(0, offlineQueue.capacity - offlineQueue.size())
+            let toDisk = Array(unsent.prefix(room))
+            if !toDisk.isEmpty { offlineQueue.enqueue(toDisk) }
+            queue.requeueFront(Array(unsent.dropFirst(toDisk.count)))
             break
         }
     }

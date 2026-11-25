@@ -2,7 +2,7 @@ import XCTest
 @testable import SheepitKit
 
 /// Identity gates and performance interval/transport snapshots; no flush-time receipt repair.
-final class AssignmentTokenSnapshotTests: XCTestCase {
+final class AssignmentTokenSnapshotTests: IsolatedTestCase {
     func testCrashObserverRefreshDoesNotNotifyPublicChangesOrSpendExposures() async {
         let flags = FlagManager()
         let changes = flags.changes()

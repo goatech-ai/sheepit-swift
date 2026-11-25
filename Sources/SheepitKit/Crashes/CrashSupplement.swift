@@ -26,6 +26,8 @@ struct CrashSupplement: Sendable {
     let arch: String?
     let sdkVersion: String?
     let imagesTruncated: Bool
+    /// The writing build marks an unsampled `free_memory_mb` with `SHEEPIT_FREE_MEMORY_UNSET`, so a 0 is a reading.
+    let writesMemorySentinel: Bool
     let identityCapture: CrashIdentityCapture
     var identityCohort: CrashIdentityCohort? { identityCapture.cohort }
     /// Parallel to the report's image table.
@@ -55,6 +57,7 @@ struct CrashSupplement: Sendable {
             arch: CrashText.nonEmpty(CrashText.string(ptr.pointee.arch)),
             sdkVersion: CrashText.nonEmpty(CrashText.string(ptr.pointee.sdk_version)),
             imagesTruncated: flags & UInt32(SHEEPIT_SUPPLEMENT_IMAGES_TRUNCATED) != 0,
+            writesMemorySentinel: flags & UInt32(SHEEPIT_SUPPLEMENT_MEMORY_SENTINEL) != 0,
             identityCapture: .read(path: path, timestamp: reportTimestampMs, imageCount: reportImageCount),
             images: images(ptr, count: reportImageCount)
         )

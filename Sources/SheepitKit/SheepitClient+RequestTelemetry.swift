@@ -8,7 +8,7 @@ import Foundation
 /// Reuses `captureError`'s hardened parts rather than its instances: its own
 /// `ErrorCaptureLimiter` (so request failures cannot starve `captureError`, nor the reverse), the
 /// per-thread `ErrorCaptureReentrancy` guard under its own key, `bounded` / `stableName`, and
-/// `BoundedDescription` for the error text. `RequestTelemetryPolicy` decides what is recordable.
+/// `URLScrub` for the path. `RequestTelemetryPolicy` decides what is recordable.
 extension SheepitClient {
     /// Methods are short; anything longer is a caller bug, not information.
     static let requestTelemetryMaxMethodLength = 32
@@ -21,12 +21,14 @@ extension SheepitClient {
     /// Opt-in: nothing is recorded unless the URL's host is in `SheepitConfig.requestTelemetryHosts`.
     /// A URL on the SDK's own `apiUrl` is never recorded.
     ///
-    /// Sent: `url` (scheme, host, non-default port and path — never the query, fragment or
-    /// userinfo), `host`, `path`, `method`, `status` (`0` for a transport failure, as sdk-js does),
+    /// Sent: `url` (scheme, host, non-default port and scrubbed path — never the query,
+    /// fragment or userinfo; for a non-http(s) scheme such as ws, wss, file or a custom one, `url` and
+    /// `path` are just `scheme:`, e.g. `wss:`), `host`, `path`, `method`, `status` (`0` for a transport failure, as sdk-js does),
     /// `latency_ms`, `kind` (`http_error` | `network_failure`), `origin: "app"`, `response_bytes`
-    /// when given and not negative, and for an `error`: `error_name`, `error_message`,
-    /// `error_domain`, `error_code` (plus `aborted` on a transport failure). Never headers or
-    /// bodies. 🔴 The path is sent verbatim — keep tokens and personal data out of your paths.
+    /// when given and not negative, and for an `error`: `error_name`, `error_message`
+    /// (a fixed text, never the error's own), `error_domain`, `error_code` (plus `aborted` on a
+    /// transport failure). Never headers or bodies. 🔴 Id-like path segments are masked as `:id`
+    /// (see README "Privacy"), but that is a heuristic — keep tokens out of your paths.
     ///
     /// Limits: the same method + host + path + status is sent at most once per 60 seconds
     /// (repeats are counted as `suppressed_count` on the next one sent), and at most 30 per
@@ -40,7 +42,8 @@ extension SheepitClient {
     ///
     /// - Parameters:
     ///   - method: The HTTP method, e.g. `"GET"`. Uppercased; empty means `GET`.
-    ///   - url: The request URL. Only its scheme, host, port and path are used.
+    ///   - url: The request URL. Only its scheme, host, port and path are used; for a non-http(s)
+    ///     scheme (ws, wss, file, custom) `url` and `path` are just `scheme:`.
     ///   - status: The HTTP status code, or nil (or 0, or a negative value) when no response arrived.
     ///   - durationMs: How long the request took, in milliseconds. Sent rounded.
     ///   - responseBytes: The response body size, if known. A negative value (e.g.
@@ -85,13 +88,16 @@ extension SheepitClient {
         responseBytes: Int?,
         error: Error?
     ) {
-        // The signature only — the error text (`BoundedDescription`, `stableName`) is built after
-        // `admit`, so a suppressed repeat in a tight loop costs a URL reduction and a lock.
+        // The signature only. The URL scrub already ran in `target(for:)`, before the limiter, so
+        // a suppressed repeat in a tight loop still pays for it plus a lock; the error fields
+        // (`stableName`) are built after `admit`.
         let methodValue = Self.requestMethod(method)
         let host = Self.bounded(target.host)
         let path = Self.bounded(target.path)
+        // Raw path, memory only: two different ids stay two failures for the limiter.
+        let rawPath = Self.bounded(target.rawPath)
         let outcome = status.map(String.init) ?? RequestTelemetryKind.networkFailure
-        let signature = [methodValue, host, path, outcome].joined(separator: "\u{1F}")
+        let signature = [methodValue, host, rawPath, outcome].joined(separator: "\u{1F}")
 
         switch requestTelemetryLimiter.admit(signature: signature) {
         case .suppress(let notify):
@@ -111,10 +117,11 @@ extension SheepitClient {
             )
             if suppressedCount > 0 { props["suppressed_count"] = suppressedCount }
             if droppedCount > 0 { props["dropped_count"] = droppedCount }
-            track(RequestTelemetryKind.eventName, properties: props)
+            trackWithOwnBreadcrumb(RequestTelemetryKind.eventName, properties: props)
             addBreadcrumb(
                 category: "http",
-                message: Self.boundedScreenName("\(methodValue) \(host)\(path) \(outcome)")
+                // A collapsed scheme (`wss:`) has no path: name it, not `host` glued to it.
+                message: Self.boundedScreenName("\(methodValue) \(path.hasPrefix("/") ? host + path : path) \(outcome)")
             )
         }
     }
@@ -130,8 +137,8 @@ extension SheepitClient {
     }
 
     /// Every property of a recorded request except the limiter's counts, every string bounded.
-    /// The error fields come only from `stableName`, `BoundedDescription` and the `NSError`
-    /// bridge's domain and code — never from the error's own `localizedDescription`/`description`.
+    /// The error fields come only from `stableName` and the `NSError` bridge's domain and
+    /// code, plus a fixed `error_message` — never from the error's own text.
     static func requestTelemetryProperties(
         method: String,
         target: RequestTelemetryPolicy.Target,
@@ -155,7 +162,9 @@ extension SheepitClient {
         if let error {
             let bridged = error as NSError
             props["error_name"] = stableName(String(reflecting: Swift.type(of: error)))
-            props["error_message"] = BoundedDescription.of(error: error)
+            // Fixed text: the error's own description can carry a URL; `error_name`,
+            // `error_domain`, `error_code` and `status` say what failed.
+            props["error_message"] = status == nil ? "Network request failed" : "HTTP request failed"
             props["error_domain"] = stableName(bridged.domain)
             props["error_code"] = bridged.code
             if status == nil {

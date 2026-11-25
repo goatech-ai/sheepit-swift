@@ -14,7 +14,7 @@
 import XCTest
 @testable import SheepitKit
 
-final class SecretKeyGuardTests: XCTestCase {
+final class SecretKeyGuardTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     /// Collects diagnostics emitted during `create()` — `onDiagnostic` subscribes before the
@@ -552,7 +552,7 @@ final class SecretKeyGuardTests: XCTestCase {
     /// `ContextManager` to mint and persist a NEW session id, which only the fixed code (an
     /// inert client's `ContextManager(persistOnInit: false)`) avoids doing.
     func testInertClientMakesNoPersistentWrites() {
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         func snapshot() -> [String?] {
             [
                 defaults.string(forKey: StorageKeys.deviceId),
@@ -562,7 +562,7 @@ final class SecretKeyGuardTests: XCTestCase {
             ]
         }
 
-        // This is the REAL, hardcoded `ai.goatech.sdk` suite every live client in this test
+        // This is the REAL `SDKStorageSuite` suite every live client in this test
         // target shares — save and restore whatever session state was already there so this
         // test doesn't leak a fixed session id into unrelated tests.
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)

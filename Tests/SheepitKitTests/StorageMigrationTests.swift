@@ -6,7 +6,7 @@ import XCTest
 /// after the upgrade and looks brand new: fresh device id (re-registers as
 /// a new device), lost identity, dropped offline queue, and re-bucketed
 /// experiments — a silent data-loss event across the whole installed base.
-final class StorageMigrationTests: XCTestCase {
+final class StorageMigrationTests: IsolatedTestCase {
     func testLegacyStringValuesMoveToTheNewKeys() {
         let storage = InMemoryStorage()
         storage.set("device-abc", forKey: "lp_device_id")

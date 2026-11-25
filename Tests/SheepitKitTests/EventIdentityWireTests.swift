@@ -9,7 +9,7 @@ import XCTest
 /// `events[0]` discarded every later event's user and device. Every test below asserts on
 /// the actual HTTP body a real `Transport` + `HTTPClient` produced, and each one failed
 /// against the pre-S3b `Transport.swift`.
-final class EventIdentityWireTests: XCTestCase {
+final class EventIdentityWireTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         ScriptedCaptureURLProtocol.reset()
@@ -237,7 +237,7 @@ final class EventIdentityWireTests: XCTestCase {
     }
 }
 
-final class TrackSnapshotTests: XCTestCase {
+final class TrackSnapshotTests: IsolatedTestCase {
     func testEmptyInputBuildsAPayloadInsteadOfTrapping() {
         let payload = Transport.buildPayload([])
         XCTAssertTrue(payload.batch.isEmpty)

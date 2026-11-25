@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Only a successful owned installation may publish into the process-global crash mapping.
-final class CrashIdentityOwnershipTests: XCTestCase {
+final class CrashIdentityOwnershipTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

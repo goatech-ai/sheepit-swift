@@ -27,9 +27,24 @@ final class FeedbackStubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var _responseDelay: TimeInterval = 0
     nonisolated(unsafe) private static var inFlight = 0
     nonisolated(unsafe) private static var _maxInFlight = 0
+    nonisolated(unsafe) private static var holding = false
+    nonisolated(unsafe) private static var held: [() -> Void] = []
 
     static func reset() {
-        lock.lock(); script = []; recorded = []; _responseDelay = 0; inFlight = 0; _maxInFlight = 0; lock.unlock()
+        lock.lock(); script = []; recorded = []; _responseDelay = 0; inFlight = 0; _maxInFlight = 0
+        holding = false; let pending = held; held = []; lock.unlock()
+        pending.forEach { $0() }   // never strand a request a failed test left open
+    }
+
+    /// Holds every feedback response until `releaseHeld()`: an explicit gate, unlike `responseDelay`,
+    /// whose timer can expire on a starved host before the test has done what it set the stall up for.
+    static func holdResponses() {
+        lock.lock(); holding = true; lock.unlock()
+    }
+
+    static func releaseHeld() {
+        lock.lock(); holding = false; let pending = held; held = []; lock.unlock()
+        pending.forEach { $0() }
     }
 
     /// Feedback responses are held this long, so overlapping requests would overlap here.
@@ -73,12 +88,18 @@ final class FeedbackStubProtocol: URLProtocol, @unchecked Sendable {
             response = .status(200)
         }
         let isFeedback = url.path == SDKEndpoints.feedbackSubmit
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
+        let answer: () -> Void = { [self] in
             if isFeedback {
                 Self.lock.lock(); Self.inFlight -= 1; Self.lock.unlock()
             }
             respond(response, url: url)
         }
+        if isFeedback {
+            Self.lock.lock()
+            if Self.holding { Self.held.append(answer); Self.lock.unlock(); return }
+            Self.lock.unlock()
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: answer)
     }
 
     private func respond(_ response: Response, url: URL) {

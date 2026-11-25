@@ -4,7 +4,7 @@ import XCTest
 /// A 402 (daily cap) or 429 on `POST /v1/performance/ingest` must drop the batch and stop sending
 /// until the window resets. Before, `flush()` re-buffered every failure and `addMetric` flushed on
 /// every new metric once the buffer was full, so a capped project re-posted continuously.
-final class PerformanceCapBackoffTests: XCTestCase {
+final class PerformanceCapBackoffTests: IsolatedTestCase {
     private func makeMonitor(now: @escaping @Sendable () -> Date) -> PerformanceMonitor {
         let http = HTTPClient(
             config: SheepitConfig(

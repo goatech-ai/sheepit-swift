@@ -4,7 +4,7 @@ import XCTest
 /// The shared bind marker (`BindMarker`) keeps every recently bound device id. It used to hold one id
 /// that every bind overwrote, so one client's bind hid another's unanswered POST and that client's
 /// `reset()` kept a device that may hold the user.
-final class BindMarkerTests: XCTestCase {
+final class BindMarkerTests: IsolatedTestCase {
     /// 0.6.0 through 0.7.x wrote a bare device id. Reading it as nothing would keep that device on the
     /// first logout after the upgrade.
     func testALegacySingleIdReadsAsAOneElementSet() {

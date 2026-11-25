@@ -3,7 +3,7 @@ import XCTest
 
 /// Regression coverage for FIX 6 in the 2026-09 security follow-up to #972: two lifecycle
 /// correctness bugs that don't crash anything but silently leak or corrupt state.
-final class LifecycleSafetyTests: XCTestCase {
+final class LifecycleSafetyTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     private func makeConfig(apiKey: String) -> SheepitConfig {
@@ -146,12 +146,12 @@ final class LifecycleSafetyTests: XCTestCase {
         SheepitClient.shared?.destroy()
 
         // Force a fresh session so `start()` -> `emitSessionStartIfOwed()` -> `track()` ->
-        // `config.onEvent?` actually fires. This is the REAL, hardcoded `ai.goatech.sdk` suite
+        // `config.onEvent?` actually fires. This is the REAL `SDKStorageSuite` suite
         // every live client in this test target shares — a session another test left live
         // moments ago (well inside the 30-minute idle window) would otherwise make
         // `$session_start` a no-op and this test pass for the wrong reason. Save/restore so
         // this doesn't leak a fixed session id into unrelated tests.
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)
         let originalLastSeen = defaults.string(forKey: StorageKeys.sessionLastSeen)
         defer {

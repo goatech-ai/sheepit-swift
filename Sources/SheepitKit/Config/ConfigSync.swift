@@ -86,6 +86,21 @@ actor ConfigSync {
     /// Shared with `SheepitClient` (`status()`, exposure events) and cleared by its `reset()`.
     private let freshness: ConfigFreshnessRecorder
     private var refreshTask: Task<Void, Never>?
+    private struct FetchScope: Equatable {
+        let deviceId: String
+        let resetToken: UInt64
+        let identityEpoch: UInt64
+        let unconditionalToken: UInt64
+    }
+    private struct InFlightFetch {
+        let scope: FetchScope
+        let task: Task<Void, Never>
+    }
+    private var inFlightFetches: [UInt64: InFlightFetch] = [:]
+    private var nextFetchId: UInt64 = 0
+    private var stopped = false
+    private let uptime: @Sendable () -> TimeInterval
+    private var lastForegroundRefresh: TimeInterval?
     /// Start order of fetches. Actor methods re-enter at every `await`, so two fetches can be in
     /// flight at once (the refresh loop and an identify-triggered refetch) and their responses can
     /// land in either order. Only a response that STARTED after the last applied one is applied;
@@ -186,6 +201,12 @@ actor ConfigSync {
         resetGate: ConfigResetGate = ConfigResetGate(),
         limits: CachedConfigLimits = .default,
         now: @escaping @Sendable () -> Date = { Date() },
+        // CLOCK_MONOTONIC on Darwin keeps counting while the device sleeps (mach_continuous_time).
+        // `systemUptime` does not: lock the phone for hours and the 30 s window could still read
+        // as open on unlock, skipping the foreground refresh that flag-gated screens depend on.
+        uptime: @escaping @Sendable () -> TimeInterval = {
+            TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+        },
         freshness: ConfigFreshnessRecorder = ConfigFreshnessRecorder(),
         diagnostics: DiagnosticBus? = nil,
         identityProvider: @escaping @Sendable () -> (identity: ConfigIdentity, epoch: UInt64),
@@ -206,6 +227,7 @@ actor ConfigSync {
         self.resetGate = resetGate
         self.limits = limits
         self.now = now
+        self.uptime = uptime
         self.freshness = freshness
         self.diagnostics = diagnostics
     }
@@ -222,6 +244,7 @@ actor ConfigSync {
         deviceIdGetter: @escaping @Sendable () -> String,
         onRefreshTick: @escaping @Sendable () -> Void = {}
     ) {
+        stopped = false
         // A fetch that already applied is newer than anything on disk (it also took the launch slot).
         if lastAppliedSequence == 0 { applyLaunchCache(deviceId: deviceIdGetter()) }
 
@@ -231,7 +254,7 @@ actor ConfigSync {
             while !Task.isCancelled {
                 if !isLaunchFetch { onRefreshTick() }
                 isLaunchFetch = false
-                await fetchConfig(deviceId: deviceIdGetter())
+                await fetchConfig(deviceId: deviceIdGetter(), coalesce: true)
                 // `refreshInterval` came from the mutable public
                 // `SheepitConfig.configRefreshInterval` — sanitize right before use rather
                 // than trusting the initializer clamp already applied to it (2026-09 security
@@ -244,9 +267,28 @@ actor ConfigSync {
     func stop() {
         refreshTask?.cancel()
         refreshTask = nil
+        stopped = true
+        for fetch in inFlightFetches.values { fetch.task.cancel() }
     }
 
-    /// Force a config refresh.
+    /// Manual and periodic callers share compatible work; mandatory identity refetches stay fresh.
+    func refreshCoalesced(deviceId: String) async {
+        await fetchConfig(deviceId: deviceId, coalesce: true)
+    }
+
+    func refreshOnForeground(deviceId: String) async {
+        guard !stopped else { return }
+        let instant = uptime()
+        if let previous = lastForegroundRefresh, instant - previous < 30 {
+            diagnostics?.emit(.debug, .config, code: "config.foreground_refresh_throttled",
+                              message: "Foreground config refresh skipped inside the 30-second window")
+            return
+        }
+        lastForegroundRefresh = instant
+        await refreshCoalesced(deviceId: deviceId)
+    }
+
+    /// Force a raw config refresh; preserved for the existing identity-race test seam.
     func refresh(deviceId: String) async {
         await fetchConfig(deviceId: deviceId)
     }
@@ -332,7 +374,31 @@ actor ConfigSync {
     ///   - resetTokenAtStart: the token the response must still match to be applied; the current one
     ///     when nil. A caller that decided to fetch earlier passes the token it decided under.
     ///   - omitValidator: no `If-None-Match` on this request only (`needsUnconditional` is sticky).
-    private func fetchConfig(deviceId: String, resetTokenAtStart expectedToken: UInt64? = nil, omitValidator: Bool = false) async {
+    private func fetchConfig(
+        deviceId: String, resetTokenAtStart expectedToken: UInt64? = nil,
+        omitValidator: Bool = false, coalesce: Bool = false
+    ) async {
+        guard !Task.isCancelled, !stopped || !coalesce else { return }
+        let token = expectedToken ?? resetGate.current
+        let scope = FetchScope(deviceId: deviceId, resetToken: token,
+                               identityEpoch: identityProvider().epoch, unconditionalToken: unconditionalToken)
+        if coalesce, let existing = inFlightFetches.filter({ $0.value.scope == scope }).max(by: { $0.key < $1.key })?.value {
+            diagnostics?.emit(.debug, .config, code: "config.refresh_coalesced",
+                              message: "Config refresh joined a request already in flight")
+            await existing.task.value
+            return
+        }
+        nextFetchId &+= 1
+        let id = nextFetchId
+        let task = Task { await self.performFetchConfig(deviceId: deviceId, resetTokenAtStart: token,
+                                                       omitValidator: omitValidator) }
+        inFlightFetches[id] = InFlightFetch(scope: scope, task: task)
+        await task.value
+        inFlightFetches[id] = nil
+    }
+
+    private func performFetchConfig(deviceId: String, resetTokenAtStart expectedToken: UInt64? = nil, omitValidator: Bool = false) async {
+        guard !Task.isCancelled else { return }
         let resetTokenAtStart = expectedToken ?? resetGate.current
         // The reset gate's clear runs outside the actor, so a stash from before a `reset()` is
         // dropped here, at the next fetch after the reset (`applyErasedDefaults` refuses one from an

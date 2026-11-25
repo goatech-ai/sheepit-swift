@@ -5,7 +5,7 @@ import XCTest
 /// DEVICE_CONTEXT_AND_AUDIENCE_ANALYTICS.md § 8) — `trackSDKError()`'s event NAME has no
 /// compiler check, so a future refactor could silently revert it or typo it. Historical
 /// rows in `events_raw` stay under `$sdk_error`; only new emissions move.
-final class SDKErrorEventRenameTests: XCTestCase {
+final class SDKErrorEventRenameTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

@@ -4,7 +4,7 @@ import XCTest
 /// PR #1173 review round 2 for `captureError`: the host-app crash on a cyclic `NSError`, the
 /// unbounded total size, unbounded keys, and the async re-entry bound. Each test names the
 /// finding it fences.
-final class CaptureErrorRound2Tests: XCTestCase {
+final class CaptureErrorRound2Tests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

@@ -7,8 +7,8 @@ import XCTest
 /// actor in a detached Task. That Task ran at an arbitrary later time: a response landing first
 /// wrote the logged-out user's config back, and the Task deleted whatever was on disk when it ran,
 /// including a cache written after the reset (measured: 42 µs after the next write).
-final class ConfigResetRaceTests: XCTestCase {
-    private static let suite = "ai.goatech.sdk"
+final class ConfigResetRaceTests: IsolatedTestCase {
+    private static let suite = StorageIsolation.suiteName
     private static let body = #"{"data":{"config_version":"7","etag":"\"v7\"","flags":{},"experiments":{"pricing_test":{"variant_key":"treatment","payload":{}}}}}"#
 
     private static func clearConfigStorage() {

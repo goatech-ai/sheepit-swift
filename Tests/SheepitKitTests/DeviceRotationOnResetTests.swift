@@ -12,8 +12,8 @@ import XCTest
 ///
 /// Shares the `ai.goatech.sdk` suite with every other client suite, so `setUp`/`tearDown` clear
 /// every key these tests depend on.
-final class DeviceRotationOnResetTests: XCTestCase {
-    private static let suite = "ai.goatech.sdk"
+final class DeviceRotationOnResetTests: IsolatedTestCase {
+    private static let suite = StorageIsolation.suiteName
     private static let oldDevice = "dev_old_device"
     private static let newDevice = "dev_rotated_device"
 

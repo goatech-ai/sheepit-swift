@@ -29,11 +29,26 @@ final class OfflineQueue: @unchecked Sendable {
         diagnostics: DiagnosticBus? = nil
     ) {
         self.storage = storage
-        self.maxSize = maxSize
+        self.maxSize = min(2_000, max(100, maxSize))
         self.diagnostics = diagnostics
+        if self.maxSize != maxSize {
+            diagnostics?.emit(
+                .warn,
+                .transport,
+                code: "offline_queue.capacity_clamped",
+                message: "Offline queue capacity must be in 100...2_000; using \(self.maxSize)",
+                data: ["requested_size": AnyCodable(maxSize), "max_size": AnyCodable(self.maxSize)]
+            )
+        }
         lock.lock()
         defer { lock.unlock() }
         load()
+    }
+
+    /// Called only after the owning client is admitted; construction itself remains read-only.
+    func trimPersistedBacklog() {
+        guard size() > capacity else { return }
+        enqueue([])
     }
 
     func enqueue(_ newEvents: [EnrichedEvent]) {

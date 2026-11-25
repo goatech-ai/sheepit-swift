@@ -5,7 +5,7 @@ import XCTest
 /// the API scripted by `AttributionCaptureProtocol`; plus a race stress on `IdentifyWaiters` itself.
 ///
 /// Shares the `ai.goatech.sdk` suite with every other client suite, so `setUp`/`tearDown` clear it.
-final class AwaitIdentifyTests: XCTestCase {
+final class AwaitIdentifyTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

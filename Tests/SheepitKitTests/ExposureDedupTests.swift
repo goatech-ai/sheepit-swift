@@ -7,7 +7,7 @@ import XCTest
 /// Against SheepitKit 0.7.0 these fail: `setEvaluatedFlags` cleared the flag dedup on every apply,
 /// so every refresh re-fired `$flag_exposure` for every flag read; experiment dedup was keyed per
 /// experiment, so a subject moved to another arm was never exposed to it.
-final class ExposureDedupTests: XCTestCase {
+final class ExposureDedupTests: IsolatedTestCase {
     private typealias FlagExposure = (key: String, value: FlagValue, reason: FlagExposureReason)
     private typealias ArmExposure = (key: String, variant: String, reason: ExperimentExposureReason)
 

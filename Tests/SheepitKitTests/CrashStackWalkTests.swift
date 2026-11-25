@@ -4,7 +4,7 @@ import SheepitCrashHandler
 /// The decidable parts of the 0.10.1 signal handler (`SheepitCrashCapture.h`), driven with
 /// synthetic stacks and image tables. CI cannot raise a real signal on a device, so this is what
 /// stands between a regression and a crash report that is lost or wrong in the field.
-final class CrashStackWalkTests: XCTestCase {
+final class CrashStackWalkTests: IsolatedTestCase {
     private var images: UnsafeMutablePointer<sheepit_binary_image_list_t>!
 
     override func setUp() {

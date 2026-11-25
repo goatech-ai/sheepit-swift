@@ -28,12 +28,22 @@ import Foundation
 struct RequestTelemetryPolicy: Sendable {
     /// The parts of a request URL that are sent. Never the query, fragment or userinfo.
     struct Target: Equatable, Sendable {
-        /// `scheme://host[:port]path` — the port only when it is not the scheme's default.
+        /// `scheme://host[:port]path` — the port only when it is not the scheme's default. For a
+        /// non-http(s) scheme (ws, wss, file, custom) just `scheme:`, as is `path`.
         let url: String
         /// Lowercased, without a trailing `.`; IPv6 without brackets.
         let host: String
-        /// The percent-encoded path, verbatim; `/` when the URL has none.
+        /// The percent-encoded path scrubbed by `URLScrub` (id-like segments `:id`); `/` when none.
         let path: String
+        /// The path before scrubbing. Memory only, the limiter's key; never sent.
+        let rawPath: String
+
+        init(url: String, host: String, path: String, rawPath: String) {
+            self.url = url
+            self.host = host
+            self.path = path
+            self.rawPath = rawPath
+        }
     }
 
     private let exactHosts: Set<String>
@@ -94,11 +104,20 @@ struct RequestTelemetryPolicy: Sendable {
         let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
         guard !isSDKOwn(host: host, path: path) else { return nil }
 
-        var origin = scheme + "://" + (host.contains(":") ? "[\(host)]" : host)
+        var authority = host.contains(":") ? "[\(host)]" : host
         if let port = components.port, port != Self.defaultPort(for: scheme) {
-            origin += ":\(port)"
+            authority += ":\(port)"
         }
-        return Target(url: origin + path, host: host, path: path)
+        // The spec's url-kind scrub runs on the FULL absolute URL, so the authority drop happens
+        // once, in the right place: a bare path that starts with `//` would read its first
+        // segment as an authority and lose it. No exception to the spec: any scheme other than
+        // http(s) collapses the whole value to `scheme:` (`wss:`), for `path` and `url` alike.
+        let safePath = URLScrub.scrubPath(scheme + "://" + authority + path, queryPolicy: .drop)
+        let collapsed = scheme != "http" && scheme != "https"
+        return Target(
+            url: collapsed ? safePath : scheme + "://" + authority + safePath,
+            host: host, path: safePath, rawPath: path
+        )
     }
 
     private func isAllowlisted(_ host: String) -> Bool {

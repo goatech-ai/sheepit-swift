@@ -13,7 +13,7 @@ import SheepitCrashHandler
 /// - Every platform value must be one the API accepts: an unknown value is refused by all four
 ///   ingest endpoints (a 400 on crash and perf, a rejected event, a device that never
 ///   registers and so receives no flags).
-final class PlatformAndVersionTests: XCTestCase {
+final class PlatformAndVersionTests: IsolatedTestCase {
     // MARK: - Platform
 
     func testEachRuntimeMapsToTheDeviceItRunsOn() {

@@ -11,7 +11,7 @@ private final class StepClock: @unchecked Sendable {
 
 /// `$session_end`: one per finished session, with the session's own id, its last activity as the
 /// timestamp and the time between start and that activity as `duration_ms`.
-final class SessionEndTests: XCTestCase {
+final class SessionEndTests: IsolatedTestCase {
     private static let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private static let timeout = SDKDefaults.sessionTimeoutSeconds
 
@@ -191,7 +191,7 @@ private extension ISO8601DateFormatter {
     }
 }
 
-final class ScreenAppearanceGateTests: XCTestCase {
+final class ScreenAppearanceGateTests: IsolatedTestCase {
     func testARepeatedAppearAloneTracksOnce() {
         let gate = ScreenAppearanceGate()
         XCTAssertTrue(gate.appeared())
@@ -213,7 +213,7 @@ final class ScreenAppearanceGateTests: XCTestCase {
     }
 }
 
-final class DefaultHostTests: XCTestCase {
+final class DefaultHostTests: IsolatedTestCase {
     private let key = "lp_pub_tst_" + String(repeating: "a", count: 64)
 
     func testAConfigWithNoApiUrlIsOnTheHostedDefault() {
@@ -252,7 +252,7 @@ final class DefaultHostTests: XCTestCase {
 
 /// The cached `/v1/config` body is decoded on the launch thread and no longer expires, so its size
 /// is bounded both ways.
-final class ConfigCacheSizeCapTests: XCTestCase {
+final class ConfigCacheSizeCapTests: IsolatedTestCase {
     override func setUp() { super.setUp(); AttributionCaptureProtocol.reset() }
     override func tearDown() { AttributionCaptureProtocol.reset(); super.tearDown() }
 

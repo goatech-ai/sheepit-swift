@@ -1,7 +1,7 @@
 import XCTest
 @testable import SheepitKit
 
-final class PerformanceTests: XCTestCase {
+final class PerformanceTests: IsolatedTestCase {
 
     // MARK: - PerformanceConfig
 

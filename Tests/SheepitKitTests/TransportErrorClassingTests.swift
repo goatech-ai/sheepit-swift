@@ -10,7 +10,7 @@ import XCTest
 ///
 /// The API is stubbed via `StubURLProtocol` (see
 /// `Support/TransportTestHarness.swift`).
-final class TransportErrorClassingTests: XCTestCase {
+final class TransportErrorClassingTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         StubURLProtocol.reset()

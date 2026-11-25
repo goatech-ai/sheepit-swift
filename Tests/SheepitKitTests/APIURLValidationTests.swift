@@ -5,7 +5,7 @@ import XCTest
 /// `Docs/Technical/SDK_DEVICE_REGISTRATION_CONTRACT.md` § 1 and § 4 (acceptance test 9), identical
 /// in every SDK. 0.9.x admitted credentials, a query string, a fragment and an out-of-range port,
 /// interpolated device ids into paths unencoded, and minted uppercase ids.
-final class APIURLValidationTests: XCTestCase {
+final class APIURLValidationTests: IsolatedTestCase {
     func testCredentialsQueryFragmentAndBadPortsAreRefused() {
         for url in [
             "https://user:secret@api.example.com",

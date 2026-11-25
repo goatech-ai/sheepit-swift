@@ -9,7 +9,7 @@ import XCTest
 /// days, so a device that could not reach the server (the pilot's app, off its VPN) read every flag
 /// at its compiled-in default and moved members out of their experiment arms. Every age here is set
 /// on an injected clock.
-final class CachedConfigAgeTests: XCTestCase {
+final class CachedConfigAgeTests: IsolatedTestCase {
     private static let hour: TimeInterval = 3600
     private static let launch = Date(timeIntervalSince1970: 1_800_000_000)
     private static let body = #"""

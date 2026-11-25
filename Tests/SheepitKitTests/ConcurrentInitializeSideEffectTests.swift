@@ -32,7 +32,7 @@ import XCTest
 /// observe a session another one just wrote as already-fresh. That race exists independent
 /// of MF-2/MF-3 and is not one of the five findings this PR fixes — flagged here rather than
 /// silently worked around.
-final class ConcurrentInitializeSideEffectTests: XCTestCase {
+final class ConcurrentInitializeSideEffectTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     private func makeConfig() -> SheepitConfig {

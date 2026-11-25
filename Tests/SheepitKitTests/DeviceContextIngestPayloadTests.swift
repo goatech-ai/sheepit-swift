@@ -9,7 +9,7 @@ import XCTest
 /// actual WIRE body (not merely that `DeviceProfile` computes something) carries every
 /// field, sourced from `DeviceProfile`/`SDKDefaults` rather than a Transport-local literal
 /// — so a regression in either of those fails this test too, not just a Transport-level one.
-final class DeviceContextIngestPayloadTests: XCTestCase {
+final class DeviceContextIngestPayloadTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         BodyCapturingStubURLProtocol.reset()
@@ -239,7 +239,7 @@ final class BodyCapturingStubURLProtocol: URLProtocol, @unchecked Sendable {
 // `os(macOS)` branch is the one that executes. That is also the limitation worth stating
 // — CI can only ever pin the macOS answers. The iOS/iPadOS/tvOS branches are covered by
 // the typecheck pass and by reading, not by execution.
-final class DeviceProfileBoundedTests: XCTestCase {
+final class DeviceProfileBoundedTests: IsolatedTestCase {
     /// 🔴 The bound the SERVER enforces is UTF-16 code units (zod `.max(n)` reads JS
     /// `String.length`), not Swift `Character`s. `String.prefix(n)` counts the latter, so
     /// it does NOT satisfy the former: measured against the real `ingestContextSchema`, 32
@@ -280,7 +280,7 @@ final class DeviceProfileBoundedTests: XCTestCase {
     }
 }
 
-final class DeviceProfileValueTests: XCTestCase {
+final class DeviceProfileValueTests: IsolatedTestCase {
     func testOSNameIsTheMacOSLiteralOnTheTestHost() {
         XCTAssertEqual(
             DeviceProfile.osName, "macOS",

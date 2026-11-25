@@ -3,7 +3,7 @@ import XCTest
 
 /// `ErrorCaptureLimiter` on an injected monotonic clock: the per-signature window, the global cap, the
 /// bounded signature table, and the once-per-window notice.
-final class ErrorCaptureLimiterTests: XCTestCase {
+final class ErrorCaptureLimiterTests: IsolatedTestCase {
     private let start: TimeInterval = 1_000_000
 
     private func makeLimiter() -> (ErrorCaptureLimiter, LockedBox<TimeInterval>) {

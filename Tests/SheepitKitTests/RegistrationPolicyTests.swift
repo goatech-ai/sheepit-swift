@@ -4,7 +4,7 @@ import XCTest
 /// `RegistrationPolicy` + `RegistrationBackoff` + `DeviceManager.classify` on their own:
 /// `Docs/Technical/SDK_DEVICE_REGISTRATION_CONTRACT.md` § 1 and § 3, acceptance tests 5
 /// (escalation across launches) and 7 (one atomic record; a failed write is logged).
-final class RegistrationPolicyTests: XCTestCase {
+final class RegistrationPolicyTests: IsolatedTestCase {
     /// Records every write, and can refuse to keep one key.
     private final class RecordingStorage: StorageProvider, @unchecked Sendable {
         private let lock = NSLock()

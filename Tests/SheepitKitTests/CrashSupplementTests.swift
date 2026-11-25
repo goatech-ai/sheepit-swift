@@ -7,7 +7,7 @@ import SheepitCrashHandler
 /// report struct cannot grow (`CrashFormatBackwardCompatTests`), so this file is the only place
 /// new capture data can live; a reader that required it would drop every pending report on
 /// upgrade.
-final class CrashSupplementTests: XCTestCase {
+final class CrashSupplementTests: IsolatedTestCase {
     private var dir: URL!
     private var report: URL { dir.appendingPathComponent("r.crash") }
     private var sidecar: URL { dir.appendingPathComponent("r.supplement") }

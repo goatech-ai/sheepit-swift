@@ -8,7 +8,7 @@ import SheepitCrashHandler
 /// The reporter is started for real (handlers installed into a throwaway directory, no signal
 /// raised, stopped in teardown), and transitions are driven through `AppLifecycleObserver`, the
 /// type the UIKit notifications call, so the path under test is the production one.
-final class CrashContextForegroundTests: XCTestCase {
+final class CrashContextForegroundTests: IsolatedTestCase {
     private var dir: URL!
 
     override func setUp() {

@@ -9,7 +9,7 @@ import XCTest
 /// was handed back, so a flag read on the next line raced it and an app that reads its flags once at
 /// launch kept the defaults all session; and a cache older than 7 days was deleted at launch.
 /// `CachedConfigAgeTests` drives `ConfigSync` directly and could see neither.
-final class LaunchCacheApplyTests: XCTestCase {
+final class LaunchCacheApplyTests: IsolatedTestCase {
     private static let hour: TimeInterval = 3600
     private static let body = #"""
     {"data":{"config_version":"7","etag":"\"v7\"","flags":{"native_home":true},"experiments":{

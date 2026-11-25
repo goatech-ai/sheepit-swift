@@ -406,6 +406,9 @@ public final class SheepitClient: @unchecked Sendable {
     ///   launch identify POST already uses it.
     /// - Parameter launchRegistrationRetryDelay: `launchRegistrationRetryDelayForTesting`, likewise.
     /// - Parameter registrationJitter: `RegistrationPolicy.jitterForTesting`, likewise.
+    /// - Parameter beginsWork: false builds the client without starting its launch work (monitor
+    ///   watchdog, registration, config fetch), so no background sampler or writer takes the decision
+    ///   gate or context lock under a test that races a non-waiting sample against them.
     internal static func createForTesting(
         config: SheepitConfig,
         now: @escaping @Sendable () -> Date,
@@ -417,7 +420,8 @@ public final class SheepitClient: @unchecked Sendable {
         identifyRetryDelays: [TimeInterval]? = nil,
         feedbackDirectory: URL? = nil,
         launchRegistrationRetryDelay: (@Sendable (TimeInterval) -> Duration)? = nil,
-        registrationJitter: (@Sendable (Double) -> Double)? = nil
+        registrationJitter: (@Sendable (Double) -> Double)? = nil,
+        beginsWork: Bool = true
     ) -> SheepitClient {
         let reason = rejectionReason(
             for: config.apiKey,
@@ -437,7 +441,7 @@ public final class SheepitClient: @unchecked Sendable {
         inst.identifyRetryDelaysForTesting = identifyRetryDelays
         inst.launchRegistrationRetryDelayForTesting = launchRegistrationRetryDelay
         if let registrationJitter { inst.registrationPolicy.jitterForTesting = registrationJitter }
-        inst.beginWork()
+        if beginsWork { inst.beginWork() }
         return inst
     }
 
@@ -508,6 +512,9 @@ public final class SheepitClient: @unchecked Sendable {
     internal func configRefreshTickForTesting(beforeSend: (@Sendable () -> Void)? = nil) {
         retryIdentityIfUnknown(beforeSendForTesting: beforeSend)
     }
+
+    /// Test-only seam: the `UserDefaults` suite this client persists to.
+    internal var storageSuiteForTesting: String? { (rawStorage as? UserDefaultsStorage)?.suiteName }
 
     /// Test-only seam: wait for every identify POST queued so far, including its confirmation
     /// and the config refetch that follows a success.
@@ -615,6 +622,9 @@ public final class SheepitClient: @unchecked Sendable {
     /// server stores identities in the order `identify()` was called and a slow earlier POST
     /// cannot land after a later one. Guarded by `identifyLock`: `identify()` runs on any thread.
     private var identifyTask: Task<Void, Never>?
+    /// Test-only: the launch task that installs the performance monitor's error handler. A test that
+    /// installs its own handler awaits this first, or the launch task can land after it and replace it.
+    internal private(set) var performanceErrorWiringForTesting: Task<Void, Never>?
     /// Identify POSTs queued or in flight. Guarded by `identifyLock`; `retryIdentityIfUnknown()`
     /// sends nothing while it is non-zero.
     private var pendingIdentifyPosts = 0
@@ -654,8 +664,9 @@ public final class SheepitClient: @unchecked Sendable {
     /// test's request log (measured: `DeviceRegistrationTests`' two `testAnAlreadyRegistered…`
     /// tests run as a pair failed 30/30, here and on `main`). Nil in production.
     static let teardownFlushHookForTesting = LockedHook<Task<Void, Never>>()
-    /// Test-only: called with every `addBreadcrumb(category:message:)`, so a test can see a
-    /// breadcrumb without installing the crash reporter's signal handlers.
+    /// Test-only: called with every `addBreadcrumb(category:message:)` and every `track` crumb
+    /// (`recordTrackBreadcrumb`), so a test can see a breadcrumb without installing the crash
+    /// reporter's signal handlers. A set hook also makes `track` build its crumb with crashes off.
     let breadcrumbHookForTesting = LockedHook<SheepitBreadcrumb>()
     /// How many times `releaseSelfStartingComponents()` has actually run. Internal, not
     /// private, purely so a test can prove it runs — replacing a prior assertion
@@ -783,7 +794,7 @@ public final class SheepitClient: @unchecked Sendable {
                 message: "recordRequest() records nothing on \(excluded): it is the SDK's own apiUrl host and apiUrl has no path, so every request to it is excluded. Serve the SDK under a path prefix (e.g. https://\(excluded)/_sheepit) to record the app's own requests there"
             )
         }
-        let rawStorage = UserDefaultsStorage(suiteName: "ai.goatech.sdk")
+        let rawStorage = UserDefaultsStorage(suiteName: SDKStorageSuite.name)
         self.rawStorage = rawStorage
         self.storage = ScopedStorage(base: rawStorage, scope: StorageScope.hash(for: config))
         // Judge the key/apiUrl BEFORE touching persistent state (see `create(config:)`).
@@ -817,7 +828,7 @@ public final class SheepitClient: @unchecked Sendable {
             }
         )
         self.queue = EventQueue(maxSize: config.maxQueueSize, diagnostics: bus)
-        self.offlineQueue = OfflineQueue(storage: storage, diagnostics: bus)
+        self.offlineQueue = OfflineQueue(storage: storage, maxSize: config.offlineQueueClampRequest ?? config.maxOfflineQueueSize, diagnostics: bus)
         self.http = HTTPClient(config: config, log: log, urlProtocolClasses: urlProtocolClasses)
         self.connectivity = ConnectivityMonitor()
         // Writes nothing until feedback is queued, so an inert or losing candidate touches no disk.
@@ -1051,7 +1062,7 @@ public final class SheepitClient: @unchecked Sendable {
 
         // Wire error tracking callbacks
         if let monitor = performanceMonitor {
-            Task { [self] in
+            performanceErrorWiringForTesting = Task { [self] in
                 await monitor.setOnError { [weak self] error, endpoint in
                     self?.trackSDKError(source: "performance", error: error, endpoint: endpoint)
                 }
@@ -1122,6 +1133,12 @@ public final class SheepitClient: @unchecked Sendable {
         track(eventName, properties: properties, decidedAssignments: nil)
     }
 
+    /// An SDK-emitted event whose caller records its own `http` / `error` breadcrumb, so `track`
+    /// adds no second one.
+    func trackWithOwnBreadcrumb(_ eventName: String, properties: [String: Any]) {
+        track(eventName, properties: properties, decidedAssignments: nil, hasOwnBreadcrumb: true)
+    }
+
     /// Queues a finished session's `$session_end`: its own session id, and its last activity as
     /// the timestamp, not the moment it is noticed.
     private func trackSessionEnd(_ ended: EndedSession) {
@@ -1143,7 +1160,8 @@ public final class SheepitClient: @unchecked Sendable {
         properties: [String: Any]?,
         decidedAssignments: ExperimentAssignmentSet?,
         exposure: DecidedExposure? = nil,
-        endedSession: EndedSession? = nil
+        endedSession: EndedSession? = nil,
+        hasOwnBreadcrumb: Bool = false
     ) {
         guard !destroyedFlag.value else { return }
 
@@ -1212,7 +1230,7 @@ public final class SheepitClient: @unchecked Sendable {
         )
 
         queue.add(event)
-        crashReporter?.addBreadcrumb(category: "track", message: Self.trackBreadcrumbMessage(name, properties))
+        recordTrackBreadcrumb(name, properties, hasOwnBreadcrumb: hasOwnBreadcrumb)
         if queue.size() >= config.flushSize {
             Task {
                 await awaitDeviceIdSettlementForAutoFlush()
@@ -1305,6 +1323,24 @@ public final class SheepitClient: @unchecked Sendable {
         guard inertReason == nil else { return }
         await transport.flush()
         await performanceMonitor?.flush()
+    }
+
+    /// Fetch and apply current configuration, or join a compatible fetch already in flight.
+    /// Explicit calls bypass the foreground throttle. Network failures keep the cached values;
+    /// returning means the attempt finished, not that a server response was successfully applied.
+    /// Since: 0.12.0.
+    public func refreshConfig() async {
+        guard inertReason == nil, !destroyedFlag.value else { return }
+        await configSync.refreshCoalesced(deviceId: context.deviceId)
+    }
+
+    /// Completion-handler form of `refreshConfig()`. Completion runs outside SDK locks on an
+    /// unspecified executor, including when the client is unavailable or the network fails.
+    public func refreshConfig(completion: @escaping @Sendable () -> Void) {
+        Task {
+            await refreshConfig()
+            completion()
+        }
     }
 
     // MARK: - Public API: Flags
@@ -2164,6 +2200,18 @@ public final class SheepitClient: @unchecked Sendable {
     /// wider than the cap) is dropped with a `transport.invalid_screen_name` diagnostic, like
     /// `track()`'s.
     public func screen(_ name: String, properties: [String: Any]? = nil) {
+        recordScreen(name, path: nil, properties: properties)
+    }
+
+    /// Track a screen with a path or full HTTP(S) URL. Identifier-like segments are masked;
+    /// origin, query (including campaign parameters) and fragment are dropped by `URLScrub`.
+    /// A non-empty `path` overwrites the caller's `path` property. Nil or empty adds nothing.
+    /// Since: 0.12.0.
+    public func screen(_ name: String, path: String?, properties: [String: Any]? = nil) {
+        recordScreen(name, path: path, properties: properties)
+    }
+
+    private func recordScreen(_ name: String, path: String?, properties: [String: Any]?) {
         guard !destroyedFlag.value else { return }
 
         // Judged AFTER bounding: a lone grapheme cluster wider than the cap bounds to "".
@@ -2181,6 +2229,9 @@ public final class SheepitClient: @unchecked Sendable {
 
         var props = properties ?? [:]
         props[Self.screenPropertyKey] = screenName
+        if let path, !path.isEmpty {
+            props["path"] = URLScrub.scrubPath(path, queryPolicy: .drop)
+        }
         track(Self.screenEventName, properties: props)
         setScreen(screenName)
     }
@@ -2188,13 +2239,21 @@ public final class SheepitClient: @unchecked Sendable {
     static let screenEventName = "$screen"
     static let screenPropertyKey = "screen"
 
-    /// A `track` breadcrumb's message: the event name, and for `$screen` the screen too
-    /// (`"$screen: Checkout"`) — otherwise a crash's trail read "$screen" for every navigation.
+    /// A `track` breadcrumb's message: the event name plus at most two allowlisted values
+    /// (`"$flag_exposure flag_key=checkout flag_value=true"`); see `TrackBreadcrumb`.
     static func trackBreadcrumbMessage(_ name: String, _ properties: [String: Any]?) -> String {
-        guard name == screenEventName, let screen = properties?[screenPropertyKey] as? String, !screen.isEmpty else {
-            return name
-        }
-        return "\(name): \(screen)"
+        TrackBreadcrumb.message(name, properties)
+    }
+
+    /// Skipped, before any work, when nothing would receive the crumb (crash reporting off and no
+    /// test hook), and for an SDK-emitted event that leaves its own `http` / `error` crumb. A
+    /// customer's own `track("$error")` is not skipped.
+    private func recordTrackBreadcrumb(_ name: String, _ properties: [String: Any]?, hasOwnBreadcrumb: Bool) {
+        guard !hasOwnBreadcrumb, crashReporter != nil || breadcrumbHookForTesting.value != nil else { return }
+        let category = TrackBreadcrumb.category(for: name)
+        let message = Self.trackBreadcrumbMessage(name, properties)
+        crashReporter?.addBreadcrumb(category: category, message: message)
+        breadcrumbHookForTesting.value?(SheepitBreadcrumb(timestamp: now(), category: category, message: message))
     }
 
     /// `name` trimmed, with every U+0000 removed, then cut to `SDKDefaults.screenNameMaxUTF8Bytes`
@@ -2412,6 +2471,7 @@ public final class SheepitClient: @unchecked Sendable {
         if let adoption = StorageScope.adoptLegacyState(raw: rawStorage, into: offlineQueue) {
             reportScopeAdoption(adoption)
         }
+        offlineQueue.trimPersistedBacklog()
         context.persistOnBeginWork()
         // Every launch, not only the one that carried the legacy id over (`retireLegacyDeviceId`).
         StorageScope.retireLegacyDeviceId(raw: rawStorage, scoped: storage)
@@ -3053,6 +3113,12 @@ public final class SheepitClient: @unchecked Sendable {
     /// test host compiles out the notification registration entirely.
     internal func handleWillEnterForeground() async {
         guard !destroyedFlag.value else { return }
+        let sync = configSync
+        let deviceId = context.deviceId
+        Task { [weak self] in
+            guard self?.destroyedFlag.value == false else { return }
+            await sync.refreshOnForeground(deviceId: deviceId)
+        }
         await awaitDeviceIdSettlementForAutoFlush()
         await transport.flush()
         rolloverSessionIfExpired()

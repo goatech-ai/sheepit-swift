@@ -8,7 +8,7 @@
 import XCTest
 import SheepitCrashHandler
 
-final class CrashFormatBackwardCompatTests: XCTestCase {
+final class CrashFormatBackwardCompatTests: IsolatedTestCase {
     func testMagicValuesAreFrozen() {
         // Values are the ASCII of the original LaunchPad markers — do not change.
         XCTAssertEqual(Int(SHEEPIT_CRASH_REPORT_MAGIC), 0x4C50_4352,

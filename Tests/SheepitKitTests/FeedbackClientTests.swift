@@ -4,7 +4,7 @@ import XCTest
 /// `submitFeedback` through a STARTED client: what the payload carries from the client, an inert
 /// or destroyed client, `reset()` clearing the queue, delivery on the next launch, and the per-scope
 /// queue. Also the single-slash `redactingUserinfo` fix. Network: `FeedbackStubProtocol`.
-final class FeedbackClientTests: XCTestCase {
+final class FeedbackClientTests: IsolatedTestCase {
     private var directory: URL!
     private static let keyA = "lp_pub_tst_" + String(repeating: "a", count: 64)
     private static let keyB = "lp_pub_tst_" + String(repeating: "b", count: 64)

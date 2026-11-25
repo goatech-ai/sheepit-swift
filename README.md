@@ -17,17 +17,17 @@ Web and backend get flags and experiments from the Sheepit SDKs, and native apps
 
 ## Install
 
-Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.11.0`), mirrored from the monorepo by CI.
+Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.12.0`), mirrored from the monorepo by CI.
 
 ### Xcode
 
-**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.11.0`.
+**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.12.0`.
 
-> 🔴 **Choose "Exact Version" `0.11.0`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
-> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.11.0` and
+> 🔴 **Choose "Exact Version" `0.12.0`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
+> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.12.0` and
 > export a different product name (`SheepitSDK`, not `SheepitKit`). Semver ranks them higher,
 > so Xcode pre-fills its default rule from `1.0.1` and resolves the wrong release. Pin
-> `exact: "0.11.0"` and upgrade deliberately. See the CHANGELOG's "Version policy".
+> `exact: "0.12.0"` and upgrade deliberately. See the CHANGELOG's "Version policy".
 
 > 🔴 **Set `apiUrl` (or `SheepitAPIURL`) and the publishable key once, and never edit them.**
 > Device ids are stored per `[apiUrl, environment, apiKey]`, hashed over the raw strings
@@ -62,7 +62,7 @@ XCTAssertFalse(config.isUsingDefaultHost)           // self-hosted installs only
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.11.0"),
+  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.12.0"),
 ]
 ```
 
@@ -186,6 +186,7 @@ SheepitKit evaluates nothing locally. It fetches `GET /v1/config`, which returns
 | `configStaleAfter`       | `TimeInterval` (s)                              | `86_400` (24 hours)                   |
 | `configOfflineMaxAge`    | `TimeInterval` (s)                              | `.infinity` (no limit)                |
 | `maxQueueSize`           | `Int`                                           | `1000`                                |
+| `maxOfflineQueueSize`    | `Int`                                           | `500`                                 |
 | `retryAttempts`          | `Int`                                           | `3`                                   |
 | `debug`                  | `Bool`                                          | `false`                               |
 | `onEvent`                | `(@Sendable (String, [String: Any]?) -> Void)?` | `nil`                                 |
@@ -197,6 +198,8 @@ SheepitKit evaluates nothing locally. It fetches `GET /v1/config`, which returns
 | `allowFlagOverrides`     | `Bool?`                                         | `nil` (follows `debug`)               |
 | `allowSecretKeyInClient` | `Bool`                                          | `false` (tests only)                  |
 | `requestTelemetryHosts`  | `[String]`                                      | `[]` (records no requests)            |
+
+`maxQueueSize` bounds the in-memory event queue; `maxOfflineQueueSize` bounds failed events retained on disk. It defaults to 500 and is clamped to `100...2_000` in configuration and again at consumption (including later config mutations), with `offline_queue.capacity_clamped` reporting the requested and effective sizes. Healthy live delivery is independent of this limit and uses normal request chunking. On a retryable failure the SDK writes to disk only what fits, oldest first behind any existing backlog, and keeps the rest in the in-memory queue (`maxQueueSize`), so a failure never evicts persisted events. Events held only in memory are lost if the process is killed before the next successful flush; raise `maxOfflineQueueSize` (up to 2,000) to persist more. A lower limit trims an existing backlog during accepted-client creation, emits `offline_queue.trimmed`, and persists the trimmed queue before startup delivery begins. Rejected clients and unpublished initialization candidates remain read-only. Both `maxOfflineQueueSize` and `screen(_:path:properties:)` are available from 0.12.0.
 
 Leave `appVersion` unset unless your CI registers releases with a different version string. Whatever you choose, it must equal the `--version` your pipeline passes to `sheepit ci release`, because events, crash reports, performance metrics and device registration all send it, and a release matches on platform, version and build together. Register each build under every platform it runs on: a universal app is `--platform ios` and `--platform ipados`.
 
@@ -285,7 +288,9 @@ TestFlight and the App Store ship the same binary, so the URL compiled into the 
 | `identify(userId:timeout:) async`                                   | Identify, then wait until flags answer for the user (0.9.0)                                                                           |
 | `awaitConfig(timeout:) async`                                       | Wait until a real config is applied: the launch cache, or a server body resolved for this device or with no resolution header (0.9.0) |
 | `flush() async` / `destroy()`                                       | Send queued events / tear down                                                                                                        |
+| `screen(_:path:properties:)`                                        | 0.12.0+: track a `$screen` with an optional scrubbed path (bare path or full HTTP(S) URL; all query parameters dropped)               |
 | `screen(_:properties:)`                                             | Track a `$screen` event and set the crash context's screen                                                                            |
+| `refreshConfig() async` / `refreshConfig(completion:)`              | Revalidate and apply flags, sharing compatible in-flight fetches; explicit calls bypass the foreground throttle                       |
 | `captureError(_:error:attributes:)`                                 | Report a handled (non-fatal) error as a `$error` event                                                                                |
 | `recordRequest(method:url:status:durationMs:responseBytes:error:)`  | Report a failed first-party HTTP request as a `$http_error` event                                                                     |
 | `addBreadcrumb(category:message:)` / `setScreen(_:)`                | Context attached to crash reports                                                                                                     |
@@ -307,7 +312,7 @@ TestFlight and the App Store ship the same binary, so the URL compiled into the 
 
 A crash is uploaded on the next launch. If that upload fails for a reason a retry can fix, the report is kept and retried on each later launch. Only a 5xx counts as an attempt, and 5 counted attempts drop it; offline, timeouts, the daily cap's 402, a 429 and a 401/403/404 from a key, proxy or firewall do not count and are bounded by age alone (7 days), so a crash waits out a misconfigured proxy. Each launch makes one HTTP attempt per report. A 400, 413 or 422 drops it at once. At most 5 reports wait at a time. When XCTest is loaded in the process — your unit tests, including ones hosted in your app — the retry queue lives in a temporary directory unique to that run, so a test run never uploads or clears a real queue. The live crash file is not moved, so an app-hosted test run adopts a crash left over from before it into that temporary queue, and the report is lost if the run cannot upload it. To see a crash reported, reproduce it outside a test run. Every decision emits a `transport.crash_upload` diagnostic whose `data["outcome"]` is `uploaded`, `retained_for_retry`, `dropped_non_retryable`, `dropped_retry_exhausted`, `dropped_queue_full`, `dropped_unreadable` or `dropped_unretainable`.
 
-A crash report carries, besides the stack: the flag values your app was running with (remote values with any allowed debug override), the variant of each experiment the device was in, and the crash's own message text — for a Swift runtime failure, the runtime's `Fatal error: …` line (which interpolates whatever your `fatalError`, `precondition` or `assert` message contains), and for `abort()`, the reason libsystem recorded. That text is read only from your app's executable and from Apple's own copies (in the system's shared cache) of the Swift runtime, Swift concurrency, `libsystem`, `libc++abi`, `libobjc` and `libdispatch` — never from another library, including a bundled library with one of those names. Treat what you put in those messages and flag values as crash content: it is uploaded with the report. Breadcrumbs (`CrashConfig.breadcrumbCapacity`, at most 32), available memory and the screen name ride along as well.
+A crash report carries, besides the stack: the flag values your app was running with (remote values with any allowed debug override), the variant of each experiment the device was in, and the crash's own message text — for a Swift runtime failure, the runtime's `Fatal error: …` line (which interpolates whatever your `fatalError`, `precondition` or `assert` message contains), and for `abort()`, the reason libsystem recorded. That text is read only from your app's executable and from Apple's own copies (in the system's shared cache) of the Swift runtime, Swift concurrency, `libsystem`, `libc++abi`, `libobjc` and `libdispatch` — never from another library, including a bundled library with one of those names. Treat what you put in those messages and flag values as crash content: it is uploaded with the report. Breadcrumbs (`CrashConfig.breadcrumbCapacity`, at most 32), available memory and the screen name ride along as well. A `track` breadcrumb is the event name plus at most two values: a flag's key and value, an experiment's key and variant, or the scrubbed path (origin, query and identifier-like segments removed); a screen reads `$screen: <your screen label>` then the path. No other event property is copied (a custom event carries its path only), and each value is cut to 64 bytes (the `$screen` label is verbatim, bounded only by the 255-byte message). Available memory is sent as measured, including 0 MB from a current build, and is left out where the process cannot report it (macOS, Mac Catalyst, an iOS app on a Mac, app extensions) or when the crash was captured by an older build.
 
 **Upload your dSYMs so crashes are readable.** Without them a crash report shows addresses instead of function names, file and line. Upload the dSYMs of every build you ship with `sheepit symbols upload`: from CI, an Xcode Run Script phase, fastlane or Xcode Cloud, as the CLI README describes ([Upload dSYMs so crashes symbolicate](https://www.npmjs.com/package/@sheepit-ai/cli#upload-dsyms-so-crashes-symbolicate)). On a self-hosted install, Docker Compose stores symbol files from 0.7.0 on; on ECS, the operator sets the symbol storage bucket first.
 
@@ -434,6 +439,27 @@ Nothing to configure, and nothing to call.
 
 The cached `/v1/config` body is capped at 512 KiB, on write and at launch. A larger body is applied for the running process but not cached (a `config.cache_too_large` diagnostic), and a larger one already on disk is deleted at launch, so an offline launch then reads the compiled-in defaults.
 
+### Refresh configuration
+
+Call `refreshConfig()` after an app action that should see updated flags immediately:
+
+```swift
+await sheepit.refreshConfig()
+let showNative = sheepit.flag("native_home", default: .bool(false))
+```
+
+A completion-handler form is available for callback-based code:
+
+```swift
+sheepit.refreshConfig {
+  // The attempt has finished. Dispatch to the main actor before updating UI.
+}
+```
+
+An explicit call bypasses the automatic foreground throttle. Compatible requests already in flight are shared, including periodic and post-identification fetches; identity-settlement requests still start after settlement so an earlier poll cannot satisfy them. Returning/completing means the attempt finished and any accepted response was applied; it does not guarantee network success. Offline or rejected responses keep the last flags and disk cache. Unavailable/destroyed clients do nothing and still invoke completion. Completion runs on an unspecified executor, outside SDK locks.
+
+On app foreground transitions, SheepitKit automatically requests configuration at most once per **30 seconds**, measured on a clock that keeps running while the device sleeps. Repeated transitions inside that window do not issue another automatic refresh. This is independent of the periodic `configRefreshInterval`; explicit calls are not throttled. No foreground network response delays the existing session rollover path. Available from 0.12.0; iOS 16 remains supported. The automatic foreground refresh is UIKit-only (iOS, iPadOS, tvOS, Mac Catalyst); other platforms rely on the periodic poll or call `refreshConfig()`.
+
 ### Screens
 
 In SwiftUI, add the modifier. It tracks `$screen` once per appearance (a repeated `onAppear` from a re-render does not count twice; leaving and returning does) and uses `SheepitClient.shared`, or the `client:` you pass:
@@ -456,6 +482,17 @@ struct CheckoutView: View {
   }
 }
 ```
+
+For a web page shown inside your app, pass the page path or full HTTP(S) URL from your navigation bridge:
+
+```swift
+sheepit.screen("Orders", path: "https://example.com/orders/123?utm_source=news")
+// $screen properties: screen = "Orders", path = "/orders/:id"
+```
+
+Prefer the `path:` argument for page locations. If it is nil or empty, a caller-supplied `properties["path"]` passes through **unscrubbed**; do not use that property as a substitute for `path:`.
+
+`screen(_:path:properties:)` uses the shared URL scrubber to mask identifier-like segments and remove the origin, fragment and **all** query parameters (including allowlisted campaign parameters). A non-empty path overwrites any `path` in `properties`; nil or empty adds or replaces nothing. The original `screen(_:properties:)` keeps caller properties unchanged, apart from the `screen` key.
 
 - **Nothing is automatic.** The SDK does not swizzle UIKit or observe SwiftUI navigation (the modifier is explicit); you decide what a "screen" is and when it counts.
 - The name is trimmed, stripped of U+0000 and capped at 255 UTF-8 bytes (the crash context's buffer), cut on a character boundary. A name that ends up empty is dropped with a `transport.invalid_screen_name` diagnostic.
@@ -547,26 +584,26 @@ do {
 
 It sends a `$http_error` event — the same event the web SDK's `autoCaptureHttpErrors` sends — through the same path as `track()`, so it carries the same session, device, user, app version and experiment assignments as every other event. It also adds an `http` breadcrumb (`"GET api.example.com/v1/feed 503"`), so a crash later in the session shows it.
 
-| Property           | Value                                                                                                                                                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`              | Scheme, host, port (only when not the scheme's default) and path, e.g. `https://api.example.com/v1/orders/42` — **no query**                                                                               |
-| `host`             | The lowercased host, as Foundation decodes it (an IDN's `xn--` form arrives as Unicode — see Allowlist)                                                                                                    |
-| `path`             | The URL path, exactly as it was percent-encoded; `/` when empty                                                                                                                                            |
-| `method`           | Uppercased, cut to 32 characters; an empty method is sent as `GET`                                                                                                                                         |
-| `status`           | The HTTP status, or `0` when no response arrived (as on the web) — also when you passed `0` or a negative value                                                                                            |
-| `latency_ms`       | `durationMs` rounded to a whole number; a negative, `NaN` or infinite value is sent as `0`                                                                                                                 |
-| `kind`             | `"http_error"` for a status, `"network_failure"` when no response arrived (the web SDK's values)                                                                                                           |
-| `origin`           | `"app"`                                                                                                                                                                                                    |
-| `response_bytes`   | Only when you passed it and it is not negative (`URLResponse.expectedContentLength` is `-1` when unknown)                                                                                                  |
-| `error_name`       | With `error:` only. The module-qualified type, as `error_type` in `captureError` — `URLError` and other Foundation errors report `NSError`                                                                 |
-| `error_message`    | With `error:` only. Built exactly as `captureError`'s `error_description` (see [Errors](#errors)), always starting `"<domain> <code>"` (e.g. `"NSURLErrorDomain -1001"`, then the OS's own localized text) |
-| `error_domain`     | With `error:` only. `(error as NSError).domain`                                                                                                                                                            |
-| `error_code`       | With `error:` only. `(error as NSError).code`                                                                                                                                                              |
-| `aborted`          | Network failures with an `error:` only. `true` when it is `URLError.cancelled`                                                                                                                             |
-| `suppressed_count` | Only when non-zero: repeats of this same failure that were suppressed before this one                                                                                                                      |
-| `dropped_count`    | Only when non-zero: failures of any kind dropped by the global rate limit before this one                                                                                                                  |
+| Property           | Value                                                                                                                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`              | Scheme, host, port (only when not the scheme's default) and path, e.g. `https://api.example.com/v1/orders/:id` — **no query**. For a non-http(s) scheme (ws, wss, file, custom) it is just `scheme:`, e.g. `wss:` |
+| `host`             | The lowercased host, as Foundation decodes it (an IDN's `xn--` form arrives as Unicode — see Allowlist)                                                                                                           |
+| `path`             | The URL path, percent-encoded, with id-like segments masked as `:id`; `/` when empty; just `scheme:` (e.g. `wss:`) for a non-http(s) scheme                                                                       |
+| `method`           | Uppercased, cut to 32 characters; an empty method is sent as `GET`                                                                                                                                                |
+| `status`           | The HTTP status, or `0` when no response arrived (as on the web) — also when you passed `0` or a negative value                                                                                                   |
+| `latency_ms`       | `durationMs` rounded to a whole number; a negative, `NaN` or infinite value is sent as `0`                                                                                                                        |
+| `kind`             | `"http_error"` for a status, `"network_failure"` when no response arrived (the web SDK's values)                                                                                                                  |
+| `origin`           | `"app"`                                                                                                                                                                                                           |
+| `response_bytes`   | Only when you passed it and it is not negative (`URLResponse.expectedContentLength` is `-1` when unknown)                                                                                                         |
+| `error_name`       | With `error:` only. The module-qualified type, as `error_type` in `captureError` — `URLError` and other Foundation errors report `NSError`                                                                        |
+| `error_message`    | With `error:` only. A fixed text, `"Network request failed"` or `"HTTP request failed"`; never the error's own text. `error_name`, `error_domain`, `error_code` and `status` say what failed                      |
+| `error_domain`     | With `error:` only. `(error as NSError).domain`                                                                                                                                                                   |
+| `error_code`       | With `error:` only. `(error as NSError).code`                                                                                                                                                                     |
+| `aborted`          | Network failures with an `error:` only. `true` when it is `URLError.cancelled`                                                                                                                                    |
+| `suppressed_count` | Only when non-zero: repeats of this same failure that were suppressed before this one                                                                                                                             |
+| `dropped_count`    | Only when non-zero: failures of any kind dropped by the global rate limit before this one                                                                                                                         |
 
-**Privacy.** The SDK never sends the query string, the fragment, userinfo (`user:password@`), headers or bodies. **It sends the path verbatim** — if your paths carry tokens, emails or other personal data (`/reset/<token>`, `/users/jane@example.com`), do not record those requests, or call `recordRequest` with a URL you have already rewritten (`/reset/:token`). Path parameters after `;` (e.g. `;jsessionid=…`) are part of the path and are sent verbatim too. **`error_message` is the error's own description** — if your error type puts a URL, token or user data in its message, that is sent; redact it in your error type, or pass a sanitized error. Unlike the web SDK, there is no `request_id`, `response_headers` or `cookie_names`: those come from headers.
+**Privacy.** The SDK never sends the query string, the fragment, userinfo (`user:password@`), headers or bodies. A path is scrubbed by the cross-SDK rule whose source is `packages/conformance/privacy` (reference implementation: `packages/sdk-server/src/request-name.ts`): matrix parameters after `;` are dropped, and a segment (or comma-separated part) that is all digits, a UUID, 16+ hex characters, a 20+ character token containing a digit, or that contains `=` or `@` is sent as `:id`, also when percent-encoded once or twice. A path over 256 UTF-16 units is sent as `/:id`. That is a heuristic aimed at accidental capture, not at text built to evade it: any other segment is sent as is, so **keep tokens and personal data out of your paths** (`/reset/<token>`); do not record those requests, or call `recordRequest` with a URL you have already rewritten (`/reset/:token`). **The SDK sends error text as your code produced it.** `captureError`'s `error_description` is the error's own text, bounded and never rewritten, so redact it in your error type, or pass a sanitized error. `recordRequest` does not read the error's text at all: its `error_message` is fixed. Unlike the web SDK, there is no `request_id`, `response_headers` or `cookie_names`: those come from headers.
 
 **Allowlist.** Each entry in `requestTelemetryHosts` is a bare host name, matched exactly and case-insensitively: `api.example.com` does not cover `v2.api.example.com`. `*.example.com` covers every subdomain of `example.com`, but not `example.com` itself — list that separately. A wildcard over a single label (`*.com`, and also `*.localhost` or `*.test` for local development) is refused — list the exact host instead (`api.localhost`); there is no public-suffix list, so a broad entry such as `*.co.uk` is still accepted — don't write one. An entry with a scheme, port or path (`https://api.example.com`, `api.example.com:8443`) matches nothing, nor does one that is only valid before percent-decoding (`exa%2Fmple.com`), has a leading dot or an empty label (`.example.com`, `example..com`), carries a control character, or still carries a `%` after percent-decoding (`exa%2541mple.com`); all unusable entries are reported together, once, as a `request_telemetry.invalid_host` diagnostic. The list is read when the client is created.
 
@@ -576,7 +613,7 @@ International domain names: hosts are compared as Foundation's `URLComponents` r
 
 Limits:
 
-- The same failure — same method, host, path and status (or `network_failure`), compared after each is cut to its limit — is sent at most once per **60 seconds**; repeats are counted as `suppressed_count` on the next one sent after the window. Different query strings are the same failure. Across all requests, at most **30 are sent per rolling 60 seconds**; the excess is counted into `dropped_count`. Suppression emits a `request_telemetry.suppressed` diagnostic, at most once a minute. The windows run on the same uptime clock as `captureError`'s, but the limits are **separate**: a burst of failing requests cannot use up `captureError`'s 30, nor the reverse.
+- The same failure — same method, host, path (as you passed it, before masking) and status (or `network_failure`), compared after each is cut to its limit — is sent at most once per **60 seconds**; repeats are counted as `suppressed_count` on the next one sent after the window. Different query strings are the same failure. Across all requests, at most **30 are sent per rolling 60 seconds**; the excess is counted into `dropped_count`. Suppression emits a `request_telemetry.suppressed` diagnostic, at most once a minute. The windows run on the same uptime clock as `captureError`'s, but the limits are **separate**: a burst of failing requests cannot use up `captureError`'s 30, nor the reverse.
 - Every string is cut to **500 characters and 2 KB** (the method to 32 characters).
 - No sampling: every failure that passes the allowlist goes to the rate limit.
 - **Volumes are not comparable with the web.** The web SDK keeps a single last-failure slot: it drops a failure only when it immediately repeats the previous one (same method, URL — query included — and status) within **1 second**, so alternating failures are never deduplicated; this SDK suppresses the same method + host + path + status for **60 seconds** and caps at 30 per 60 seconds. Compare rates within a platform, not across.

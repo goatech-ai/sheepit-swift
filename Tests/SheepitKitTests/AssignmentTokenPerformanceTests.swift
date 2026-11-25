@@ -3,7 +3,7 @@ import XCTest
 
 /// Performance windows, spans, ANR and sampling follow the identity they were measured under (split from
 /// `AssignmentTokenSnapshotTests`, structural only).
-final class AssignmentTokenPerformanceTests: XCTestCase {
+final class AssignmentTokenPerformanceTests: IsolatedTestCase {
     private func assignments(_ count: Int = 500) throws -> [String: SDKExperimentAssignment] {
         let value = try JSONDecoder().decode(SDKExperimentAssignment.self,
             from: Data(#"{"variant_key":"treatment","payload":{}}"#.utf8))
@@ -182,6 +182,32 @@ final class AssignmentTokenPerformanceTests: XCTestCase {
             if spans[name] != nil || Date() > deadline { return spans }
             await Task.yield()
         }
+    }
+
+    /// Flushes until `done` holds (it runs before each flush). The wait ends on the condition, not the clock; the
+    /// deadline is only the backstop that turns a lost event into a failure instead of a hang.
+    private func flushUntil(_ monitor: PerformanceMonitor, backstop: TimeInterval = 20,
+                            _ done: () -> Bool) async -> [Data] {
+        let deadline = Date().addingTimeInterval(backstop)
+        while true {
+            let finished = done()
+            await monitor.flush()
+            if finished || Date() > deadline { return StubURLProtocol.requestBodies }
+            await Task.yield()
+        }
+    }
+
+    private func shippedMetrics() -> [[String: Any]] {
+        StubURLProtocol.requestBodies.compactMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            .flatMap { ($0["batch"] as? [[String: Any]]) ?? [] }
+    }
+
+    /// Every shipped `frame_summary`: its context, with the metric's value under `_value_ms`.
+    private func shippedFrameSummaries() -> [[String: Any]] {
+        StubURLProtocol.requestBodies.compactMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            .flatMap { ($0["batch"] as? [[String: Any]]) ?? [] }
+            .filter { $0["metric_name"] as? String == "frame_summary" }
+            .map { var context = $0["context"] as? [String: Any] ?? [:]; context["_value_ms"] = $0["value_ms"]; return context }
     }
 
     private func shippedSpans(_ bodies: [Data], type: String = "span") -> [String: [String: Any]] {
@@ -443,17 +469,42 @@ final class AssignmentTokenPerformanceTests: XCTestCase {
         XCTAssertEqual(client.context.userId, "user-b")
         frames.recordFrame(durationMs: 5)
         startup.markFirstFrame()
+        XCTAssertNil(startup.warmStartMs, "the warm start begun under a is dropped, not re-attributed")
+        XCTAssertNotNil(startup.coldStartMs, "the cold start is still measured")
         StubURLProtocol.stub = .status(200, body: "{}")
-        let summaries = await flushUntilShipped(monitor, "frame_summary", type: "frames")
-        let summary = try XCTUnwrap(summaries["frame_summary"])
-        XCTAssertNotEqual(summary["user_id"] as? String, "user-a")
-        XCTAssertNil(summary["assignment_token"], "a's receipt is not a claim about b's frames")
-        let values = StubURLProtocol.requestBodies.compactMap {
-            (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any]
-        }.flatMap { ($0["batch"] as? [[String: Any]]) ?? [] }
-        let frameValues = values.filter { $0["metric_name"] as? String == "frame_summary" }.compactMap { $0["value_ms"] as? Double }
-        XCTAssertEqual(frameValues.first, 1, "only the frame counted after the switch; a's three were not carried over")
-        XCTAssertNil(values.first { $0["metric_name"] as? String == "warm_start" }, "the warm start begun under a is dropped, not re-attributed")
+        // `identify()` fires its own un-awaited `flush()` for the previous identity, and a summary only rides along
+        // a non-empty buffer, so whether that flush reports a's three frames (as a, or unattributed when it lands
+        // between `setUserId` and the window restart) or drains the buffer first depends on scheduling. Both are the
+        // designed behaviour, so nothing here keys on which flush went first: the post-switch summary is requested
+        // directly and the wait ends on the b-attributed summary itself, never on the clock.
+        // A contended sample (a `tryLock` that lost) ships its window unattributed and restarts it empty, after which
+        // no report can ever name b. So every pass that has not yet seen b's summary re-seeds the window (one frame,
+        // under the live identity) before asking again: progress never depends on winning that race.
+        var passes = 0
+        _ = await flushUntil(monitor) {
+            if passes > 0 {
+                monitor.identitySwitched()
+                frames.recordFrame(durationMs: 5)
+            }
+            passes += 1
+            frames.reportSummary()
+            return self.shippedFrameSummaries().contains { $0["user_id"] as? String == "user-b" }
+                && self.shippedMetrics().contains { $0["metric_name"] as? String == "cold_start" }
+        }
+        let shipped = shippedFrameSummaries()
+        let forB = try XCTUnwrap(shipped.first { $0["user_id"] as? String == "user-b" }, "no b-attributed frame_summary shipped: \(shipped)")
+        XCTAssertNil(forB["assignment_token"], "a's receipt is not a claim about b's frames")
+        XCTAssertTrue(shipped.filter { $0["user_id"] as? String == "user-b" }.allSatisfy { ($0["_value_ms"] as? Double ?? .infinity) <= 1 },
+                      "at most the frame counted after the switch (0 when a contended sample restarted the window); a's three were not carried over")
+        let forA = shipped.filter { $0["user_id"] as? String == "user-a" }
+        XCTAssertTrue(forA.allSatisfy { $0["_value_ms"] as? Double == 3 && [nil, "receipt-a"].contains($0["assignment_token"] as? String) },
+                      "a's bucket is exactly its three frames, under its own receipt or none (a contended init capture): \(forA)")
+        XCTAssertTrue(shipped.allSatisfy { ($0["_value_ms"] as? Double ?? .infinity) <= 3 },
+                      "no summary combines a's three frames with b's (a window that was not restarted would ship 4): \(shipped)")
+        XCTAssertTrue(shipped.filter { $0["user_id"] as? String != "user-a" }.allSatisfy { $0["assignment_token"] == nil },
+                      "a's receipt ships only on a's own frames")
+        let values = shippedMetrics()
+        XCTAssertNil(values.first { $0["metric_name"] as? String == "warm_start" })
         XCTAssertNotNil(values.first { $0["metric_name"] as? String == "cold_start" })
     }
 

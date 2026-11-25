@@ -6,7 +6,7 @@ import XCTest
 /// registration, and its identify POST 404'd (the device row is per environment). Recorded as a
 /// rejection, that install stayed anonymous. `AttributionCaptureProtocol.modelEnvironmentRows` gives
 /// the stub the real per-environment rows, so a skipped registration shows up as a 404 here too.
-final class IdentityScopeTests: XCTestCase {
+final class IdentityScopeTests: IsolatedTestCase {
     private static let configA = makeConfig(environment: "staging", key: "lp_pub_aaa_" + String(repeating: "a", count: 64))
     private static let configB = makeConfig(environment: "production", key: "lp_pub_bbb_" + String(repeating: "b", count: 64))
 

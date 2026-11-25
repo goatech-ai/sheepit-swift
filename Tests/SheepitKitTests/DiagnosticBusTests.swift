@@ -2,7 +2,7 @@ import XCTest
 @testable import SheepitKit
 
 /// Port of `packages/sdk-js/src/__tests__/diagnostic-bus.test.ts`.
-final class DiagnosticBusTests: XCTestCase {
+final class DiagnosticBusTests: IsolatedTestCase {
     func testEmitAndReadBack() {
         let bus = DiagnosticBus()
         bus.emit(.warn, .transport, code: "transport.flush_failed", message: "nope")

@@ -16,7 +16,7 @@ import XCTest
 /// a thread that read `shared` in that window and called `destroy()` could finish (one-shot)
 /// before `beginWork()` ever checked — which then started device registration, config sync,
 /// the flush loop, and a crash-handler install on a client nothing would ever tear down again.
-final class BeginWorkDiskAndDestroyRaceTests: XCTestCase {
+final class BeginWorkDiskAndDestroyRaceTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     private func makeConfig() -> SheepitConfig {
@@ -43,7 +43,7 @@ final class BeginWorkDiskAndDestroyRaceTests: XCTestCase {
     /// state and an offline queue must still be there, and this config's slots still empty, after a
     /// candidate that never began work. The upgrade belongs to `beginWork()`.
     func testConstructedButUnpublishedCandidateMakesNoPersistentWrites() {
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let config = makeConfig()
         let watched = [StorageKeys.deviceId, StorageKeys.sessionId, StorageKeys.sessionLastSeen, StorageKeys.anonymousId]
             + StorageScope.scopedKeys.sorted()
@@ -89,7 +89,7 @@ final class BeginWorkDiskAndDestroyRaceTests: XCTestCase {
     /// never announced (`$session_start`), making one device look like two DAU units.
     func testSecondInitializeCallDoesNotClobberTheWinnersPersistedSession() {
         SheepitClient.shared?.destroy()
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalAnonymousId = defaults.string(forKey: StorageKeys.anonymousId)
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)
@@ -172,7 +172,7 @@ final class BeginWorkDiskAndDestroyRaceTests: XCTestCase {
 
         // Force a fresh session so start() -> emitSessionStartIfOwed() -> track() ->
         // config.onEvent actually fires — see LifecycleSafetyTests's identical setup.
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)
         let originalLastSeen = defaults.string(forKey: StorageKeys.sessionLastSeen)
         defer {

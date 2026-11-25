@@ -10,7 +10,7 @@ import XCTest
 /// - C1: the launch fetch runs alongside registration, and an ACCEPTED registration refetched
 ///   nothing, so a fresh install read defaults until the next poll (300 s by default). Now it
 ///   refetches unless a resolved body already applies (`ConfigSync.refetchAfterRegistration`).
-final class ConfigDeviceResolutionTests: XCTestCase {
+final class ConfigDeviceResolutionTests: IsolatedTestCase {
     private static let launch = Date(timeIntervalSince1970: 1_800_000_000)
     private static let resolvedBody = #"{"data":{"config_version":"7","etag":"\"v7\"","flags":{"native_home":true},"experiments":{}}}"#
     private static let defaultsBody = #"{"data":{"config_version":"7","etag":"\"u7\"","flags":{"native_home":false},"experiments":{}}}"#

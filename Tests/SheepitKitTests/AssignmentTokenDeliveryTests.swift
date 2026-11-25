@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Actual ConfigSync → decision gate → queue → HTTP wire, including indefinitely cached bodies.
-final class AssignmentTokenDeliveryTests: XCTestCase {
+final class AssignmentTokenDeliveryTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()
@@ -187,12 +187,16 @@ final class AssignmentTokenDeliveryTests: XCTestCase {
             flushInterval: 3600, flushSize: 1000, configRefreshInterval: 3600, retryAttempts: 1,
             performance: PerformanceConfig(enabled: true, startupTrackingEnabled: false, frameTrackingEnabled: false,
                 networkTrackingEnabled: false, memoryTrackingEnabled: false, flushInterval: 3600, maxBatchSize: 1000)),
-            now: { Date() }, urlProtocolClasses: [StubURLProtocol.self], identifyRetryDelays: [])
+            now: { Date() }, urlProtocolClasses: [StubURLProtocol.self], identifyRetryDelays: [], beginsWork: false)
         defer { client.destroy() }
         let field = try XCTUnwrap(Mirror(reflecting: client).children.first(where: { $0.label == "performanceMonitor" })?.value)
         let monitor = try XCTUnwrap((field as? PerformanceMonitor)
             ?? (Mirror(reflecting: field).children.first?.value as? PerformanceMonitor))
-        client.identify(userId: "span-a")
+        // ``beginsWork: false`` and no `identify()`: a span sample never waits for the decision gate or
+        // context lock (`PerfBatchContext.sample`), so the ANR watchdog's first sample, the launch
+        // fetch or an identify POST holding either at the instant of a start ships the span without
+        // its receipt. With none of them running, the only writer is this thread.
+        client.context.setUserId("span-a")
         client.applyConfigForTesting(flags: [:], assignments: [:], appliedUnder: .fetchedUnder("span-a"), assignmentToken: "receipt-a")
         _ = await monitor.startSpan("direct-monitor-positive")
         let entered = LockedBox(false), timedOut = LockedBox(false)
@@ -200,6 +204,8 @@ final class AssignmentTokenDeliveryTests: XCTestCase {
         defer { release.signal() }
         await monitor.addMetric(PerformanceMetric(metricType: "span", metricName: "actor-barrier", valueMs: 1,
             statusCode: nil, isError: false, timestamp: "2026-11-12T18:00:00Z"))
+        // The client's own launch task installs the monitor's handler; one landing after ours replaces it.
+        await client.performanceErrorWiringForTesting?.value
         await monitor.setOnError { _, _ in
             if !entered.get() {
                 entered.set(true)
@@ -251,6 +257,32 @@ final class AssignmentTokenDeliveryTests: XCTestCase {
             XCTAssertEqual(context["user_id"] as? String, "span-a", name)
             XCTAssertEqual(context["assignment_token"] as? String, "receipt-a", name)
         }
+    }
+
+    /// The window behind the flake in the test above: a sample taken while another thread holds the
+    /// decision gate keeps the identity and claims no assignment (by design, so frame sampling never
+    /// stalls). Held on this thread, so the interleaving is forced rather than raced.
+    func testSpanSampleWhileTheDecisionGateIsHeldKeepsIdentityAndClaimsNoReceipt() throws {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        SharedSDKStorage.markRegistered()
+        let client = SheepitClient.createForTesting(config: SheepitConfig(
+            apiKey: "lp_pub_tst_" + String(repeating: "a", count: 64), apiUrl: "https://stub.invalid",
+            flushInterval: 3600, flushSize: 1000, configRefreshInterval: 3600, retryAttempts: 1,
+            performance: PerformanceConfig(enabled: true, startupTrackingEnabled: false, frameTrackingEnabled: false,
+                networkTrackingEnabled: false, memoryTrackingEnabled: false, flushInterval: 3600, maxBatchSize: 1000)),
+            now: { Date() }, urlProtocolClasses: [StubURLProtocol.self], identifyRetryDelays: [], beginsWork: false)
+        defer { client.destroy() }
+        let field = try XCTUnwrap(Mirror(reflecting: client).children.first(where: { $0.label == "performanceMonitor" })?.value)
+        let monitor = try XCTUnwrap((field as? PerformanceMonitor)
+            ?? (Mirror(reflecting: field).children.first?.value as? PerformanceMonitor))
+        client.context.setUserId("span-a")
+        client.applyConfigForTesting(flags: [:], assignments: [:], appliedUnder: .fetchedUnder("span-a"), assignmentToken: "receipt-a")
+        XCTAssertEqual(monitor.contextSnapshot().assignmentToken, "receipt-a")
+        let contended = client.exposureDecisionGateForTesting.withLock { monitor.contextSnapshot() }
+        XCTAssertEqual(contended.userId, "span-a")
+        XCTAssertNil(contended.assignmentToken)
+        XCTAssertEqual(monitor.contextSnapshot().assignmentToken, "receipt-a")
     }
 
     @MainActor

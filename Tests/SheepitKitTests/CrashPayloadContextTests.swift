@@ -4,7 +4,7 @@ import SheepitCrashHandler
 
 /// What 0.10.1 adds to the crash payload and context: the `thread_info` cap, the capturing SDK
 /// version, the flag and experiment state, breadcrumb capacity and `$screen` breadcrumbs.
-final class CrashPayloadContextTests: XCTestCase {
+final class CrashPayloadContextTests: IsolatedTestCase {
     private var dir: URL!
 
     override func setUp() {

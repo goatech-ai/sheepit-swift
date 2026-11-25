@@ -15,7 +15,7 @@ import SheepitCrashHandler
 /// file (not the SDK's real `current.crash` path), and uninstalls in `defer` before
 /// returning — the window where handlers are live never overlaps an actual fault and never
 /// leaks into another test's process state.
-final class CrashContextDeviceProfileTests: XCTestCase {
+final class CrashContextDeviceProfileTests: IsolatedTestCase {
     func testUpdateContextFillsTheDeviceProfileFieldsCrashReportReaderAlreadyExpects() async throws {
         let directory = CrashFixtures.tempDirectory("crash-device-profile")
         let reporter = CrashReporter(

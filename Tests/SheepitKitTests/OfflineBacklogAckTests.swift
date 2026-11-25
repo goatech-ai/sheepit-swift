@@ -10,7 +10,7 @@ import XCTest
 /// `DiskProbeProtocol` reads the offline queue FROM STORAGE, through a fresh `OfflineQueue`,
 /// at the moment each request starts. That is what a process killed at that instant would
 /// find on relaunch.
-final class OfflineBacklogAckTests: XCTestCase {
+final class OfflineBacklogAckTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         DiskProbeProtocol.reset()

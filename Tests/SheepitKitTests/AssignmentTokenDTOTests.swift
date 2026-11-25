@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import SheepitKit
 
-final class AssignmentTokenDTOTests: XCTestCase {
+final class AssignmentTokenDTOTests: IsolatedTestCase {
     func testLegacyCachedConfigDecodesWithoutReceipt() throws {
         let body = Data(#"{"config_version":"1","etag":"old","flags":{},"experiments":{}}"#.utf8)
         let config = try JSONDecoder().decode(SDKConfigResponse.self, from: body)

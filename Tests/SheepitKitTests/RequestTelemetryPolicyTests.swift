@@ -3,7 +3,7 @@ import XCTest
 
 /// `RequestTelemetryPolicy` on its own: the allowlist matcher, the SDK-own-API exclusion and the
 /// recorded URL form. Pure — no client, no storage, no network.
-final class RequestTelemetryPolicyTests: XCTestCase {
+final class RequestTelemetryPolicyTests: IsolatedTestCase {
     private func target(_ string: String, hosts: [String], apiUrl: String = "https://api.sheepit.ai") -> RequestTelemetryPolicy.Target? {
         RequestTelemetryPolicy(hosts: hosts, apiUrl: apiUrl).target(for: URL(string: string)!)
     }
@@ -88,9 +88,29 @@ final class RequestTelemetryPolicyTests: XCTestCase {
         XCTAssertNil(RequestTelemetryPolicy(hosts: ["api.example.com"], apiUrl: "https://app.example.com").apiHostExcluded)
     }
 
+    /// The url-kind scrub runs on the full absolute URL: `https://h//v1/feed` has an empty first
+    /// segment, not an authority, so both real segments survive (a bare `//v1/feed` fed to the
+    /// scrub would lose `v1`).
+    func testADoubleSlashPathKeepsBothSegments() throws {
+        let hit = try XCTUnwrap(target("https://h//v1/feed", hosts: ["h"]))
+        XCTAssertEqual(hit.path, "//v1/feed")
+        XCTAssertEqual(hit.url, "https://h//v1/feed")
+        XCTAssertEqual(hit.rawPath, "//v1/feed")
+        XCTAssertEqual(hit.path, URLScrub.scrubPath("https://h//v1/feed", queryPolicy: .drop))
+        XCTAssertEqual(try XCTUnwrap(target("https://h//users/123", hosts: ["h"])).path, "//users/:id")
+    }
+
+    /// No SDK carries a spec exception: a non-http(s) scheme collapses to `scheme:` everywhere.
+    func testANonHTTPSchemeCollapsesToTheSchemeForPathAndURL() throws {
+        let hit = try XCTUnwrap(target("wss://h/v1/orders/42?t=x", hosts: ["h"]))
+        XCTAssertEqual(hit.path, "wss:")
+        XCTAssertEqual(hit.url, "wss:")
+        XCTAssertEqual(hit.rawPath, "/v1/orders/42", "the limiter keys on the raw path")
+    }
+
     func testAnIPv6EntryMatchesAndIsBracketedInTheURL() throws {
         let hit = try XCTUnwrap(target("http://[::1]:8080/p?q=1", hosts: ["[::1]"]))
-        XCTAssertEqual(hit, .init(url: "http://[::1]:8080/p", host: "::1", path: "/p"))
+        XCTAssertEqual(hit, .init(url: "http://[::1]:8080/p", host: "::1", path: "/p", rawPath: "/p"))
         XCTAssertNotNil(target("http://[::1]/p", hosts: ["::1"]))
     }
 

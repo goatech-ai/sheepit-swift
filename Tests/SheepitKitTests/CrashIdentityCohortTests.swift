@@ -4,7 +4,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Full valid IDs and opaque receipts stay one saved cohort across capture, corruption and replay.
-final class CrashIdentityCohortTests: XCTestCase {
+final class CrashIdentityCohortTests: IsolatedTestCase {
     private var dir: URL!
     private var report: URL { dir.appendingPathComponent("report.crash") }
     private var supplement: URL { dir.appendingPathComponent("report.supplement") }

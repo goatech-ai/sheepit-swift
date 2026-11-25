@@ -11,7 +11,7 @@ import XCTest
 /// Run these under `swift test --sanitize=thread` to exercise the
 /// detector — without TSan they still assert that no events are lost or
 /// duplicated, which is the user-visible consequence.
-final class ConcurrencySafetyTests: XCTestCase {
+final class ConcurrencySafetyTests: IsolatedTestCase {
     func testConcurrentAddAndDrainLosesNoEvents() {
         let queue = EventQueue(maxSize: 10_000)
         let drained = Box<[EnrichedEvent]>([])
@@ -215,9 +215,9 @@ final class ConcurrencySafetyTests: XCTestCase {
 
     func testOfflineQueueTrimEmitsADiagnostic() {
         let bus = DiagnosticBus()
-        let offline = OfflineQueue(storage: InMemoryStorage(), maxSize: 2, diagnostics: bus)
+        let offline = OfflineQueue(storage: InMemoryStorage(), maxSize: 100, diagnostics: bus)
 
-        offline.enqueue([makeStubEvent(name: "a"), makeStubEvent(name: "b")])
+        offline.enqueue((0..<100).map { makeStubEvent(name: "e\($0)") })
         XCTAssertTrue(bus.getRecentDiagnostics().isEmpty)
 
         offline.enqueue([makeStubEvent(name: "c"), makeStubEvent(name: "d")])
@@ -226,7 +226,7 @@ final class ConcurrencySafetyTests: XCTestCase {
         XCTAssertEqual(events.count, 1)
         XCTAssertEqual(events[0].code, "offline_queue.trimmed")
         XCTAssertEqual(events[0].data?["dropped_count"]?.value as? Int, 2)
-        XCTAssertEqual(offline.size(), 2)
+        XCTAssertEqual(offline.size(), 100)
     }
 
     func testOverflowDiagnosticSubscriberCanReenterTheQueue() {

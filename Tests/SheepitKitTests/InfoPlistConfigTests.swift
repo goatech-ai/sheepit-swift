@@ -6,7 +6,7 @@
 import XCTest
 @testable import SheepitKit
 
-final class InfoPlistConfigTests: XCTestCase {
+final class InfoPlistConfigTests: IsolatedTestCase {
     private static let key = "lp_pub_xxx_" + String(repeating: "a", count: 64)
 
     private func config(url: Any? = nil, key: Any? = InfoPlistConfigTests.key, environment: Any? = nil) -> SheepitConfig {

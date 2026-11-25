@@ -4,7 +4,7 @@ import XCTest
 /// `captureError` through a STARTED client: what the encoded ingest body carries, that a failing
 /// ingest produces no further `$error`, and the burst limiter aged on its injected monotonic
 /// clock. The network is `AttributionCaptureProtocol` / `StubURLProtocol`, never the real one.
-final class CaptureErrorWireTests: XCTestCase {
+final class CaptureErrorWireTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

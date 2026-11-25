@@ -15,7 +15,7 @@ import XCTest
 ///     `BackgroundTaskHost` seam, including the expiration race and
 ///     double-end — see `BackgroundTaskPairingTests` below;
 ///   - that the UIKit branch compiles, via `scripts/typecheck-ios.sh`.
-final class BackgroundFlushTests: XCTestCase {
+final class BackgroundFlushTests: IsolatedTestCase {
     func testBackgroundFlushDrainsTheQueue() async {
         StubURLProtocol.reset()
         StubURLProtocol.stub = .status(200, body: #"{"data":{"accepted":1}}"#)
@@ -98,7 +98,7 @@ final class BackgroundFlushTests: XCTestCase {
 /// The begin/end pairing is what gets an app killed when it leaks and
 /// traps when it double-ends. Before the `BackgroundTaskHost` seam
 /// existed the only automated check on it was "it compiles".
-final class BackgroundTaskPairingTests: XCTestCase {
+final class BackgroundTaskPairingTests: IsolatedTestCase {
     func testWindowIsTakenSynchronouslyBeforeAnySuspension() {
         // On the iOS 16 floor there is no `MainActor.assumeIsolated`, so an
         // actor hop here would hand control back to UIKit and let the app

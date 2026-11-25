@@ -3,7 +3,7 @@ import XCTest
 
 /// `IdentifyLadder` in isolation: scripted answers, a recorded sleep, no network. The client-level
 /// cases (a real device replacement, `$identify_failed` on the wire) are in `IdentifyRetryTests`.
-final class IdentifyLadderTests: XCTestCase {
+final class IdentifyLadderTests: IsolatedTestCase {
     /// Scripted dependencies. Each `post` takes the next answer; `nil` means nothing was sent.
     private final class Script: @unchecked Sendable {
         var answers: [IdentifyResponse?]

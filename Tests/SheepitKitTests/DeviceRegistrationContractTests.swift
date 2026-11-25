@@ -7,7 +7,7 @@ import XCTest
 /// client, persisted nothing for a transient failure or a 429, and never re-registered on an app
 /// update. Unit-level halves (delay math, the record, host rules) are in `RegistrationPolicyTests`
 /// and `APIURLValidationTests`.
-final class DeviceRegistrationContractTests: XCTestCase {
+final class DeviceRegistrationContractTests: IsolatedTestCase {
     private func makeConfig() -> SheepitConfig {
         SheepitConfig(
             apiKey: "lp_pub_tst_\(String(repeating: "a", count: 64))",

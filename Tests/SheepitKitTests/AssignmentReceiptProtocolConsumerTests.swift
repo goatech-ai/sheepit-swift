@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Baseline-compatible real consumers prove the new protocol, without depending on new receipt APIs.
-final class AssignmentReceiptProtocolConsumerTests: XCTestCase {
+final class AssignmentReceiptProtocolConsumerTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

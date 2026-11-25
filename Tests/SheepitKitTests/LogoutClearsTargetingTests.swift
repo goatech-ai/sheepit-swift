@@ -12,12 +12,12 @@ import XCTest
 ///
 /// `UserDefaults` is included in device backups, so on iOS the copy outlives
 /// the app rather than merely the session.
-final class LogoutClearsTargetingTests: XCTestCase {
+final class LogoutClearsTargetingTests: IsolatedTestCase {
 
     /// Client-level tests here share the real `ai.goatech.sdk` suite with every other suite, so
     /// the config and label keys are cleared around each test.
     private static func clearConfigStorage() {
-        guard let defaults = UserDefaults(suiteName: "ai.goatech.sdk") else { return }
+        guard let defaults = UserDefaults(suiteName: StorageIsolation.suiteName) else { return }
         for key in [StorageKeys.sdkConfig, StorageKeys.sdkConfigCachedAt,
                     StorageKeys.sdkConfigFetchedUnder, StorageKeys.serverHeldUser] {
             SharedSDKStorage.remove(key, from: defaults)
@@ -91,7 +91,7 @@ final class LogoutClearsTargetingTests: XCTestCase {
     /// against the same `UserDefaults` suite the client really uses, so it fails
     /// if the wiring is removed rather than only if a manager is.
     func testSheepitClientResetRemovesTheCachedConfigFromDisk() throws {
-        let suite = "ai.goatech.sdk"
+        let suite = StorageIsolation.suiteName
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set(Data("{}".utf8), forKey: SharedSDKStorage.slot(StorageKeys.sdkConfig))
         defaults.set(String(Date().timeIntervalSince1970), forKey: SharedSDKStorage.slot(StorageKeys.sdkConfigCachedAt))

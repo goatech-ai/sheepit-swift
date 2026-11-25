@@ -5,7 +5,7 @@ import XCTest
 /// (`SheepitClient+ErrorCapture.swift`). Events are observed through `config.onEvent`; the
 /// clients here are constructed but never started, so nothing touches the network. Wire-level
 /// and clock-driven cases live in `CaptureErrorWireTests`.
-final class CaptureErrorTests: XCTestCase {
+final class CaptureErrorTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

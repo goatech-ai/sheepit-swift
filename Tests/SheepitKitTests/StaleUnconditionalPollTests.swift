@@ -3,7 +3,7 @@ import XCTest
 
 /// A7b round 4 (B1): an unconditional fetch owed since an EARLIER failed refetch must not release
 /// a newer one. Through the real `ConfigSync` and `ExperimentManager`, on the scripted stub API.
-final class StaleUnconditionalPollTests: XCTestCase {
+final class StaleUnconditionalPollTests: IsolatedTestCase {
     private static let configBody = #"""
     {"data":{"config_version":"7","etag":"\"v7\"","flags":{},"experiments":{
       "onboarding_test":{"variant_key":"b","payload":{},"experiment_id":"22222222-2222-4222-8222-222222222222","subject_kind":"device","bucketing_version":1,"assignment_revision":"7"}}}}

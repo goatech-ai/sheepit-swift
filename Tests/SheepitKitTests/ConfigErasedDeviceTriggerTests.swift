@@ -5,7 +5,7 @@ import XCTest
 /// `unknown_device` answer for the device the resolved record names, that started after the body
 /// applied and under the reset token the record was made under. A stale answer, or one from before a
 /// `reset()`, must not replace a device the server still knows.
-final class ConfigErasedDeviceTriggerTests: XCTestCase {
+final class ConfigErasedDeviceTriggerTests: IsolatedTestCase {
     private static let resolvedBody = #"{"data":{"config_version":"7","etag":"\"v7\"","flags":{"native_home":true},"experiments":{}}}"#
     private static let defaultsBody = #"{"data":{"config_version":"7","etag":"\"u7\"","flags":{"native_home":false},"experiments":{}}}"#
 

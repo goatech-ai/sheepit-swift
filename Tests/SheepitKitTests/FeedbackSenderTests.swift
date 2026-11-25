@@ -5,7 +5,7 @@ import XCTest
 /// queue or reject, `Retry-After`, the queue cap and age, and persistence across instances. The
 /// clock is injected and the scheduled retry never wakes on its own (`sleep` parks until
 /// cancelled), so each test drives `drain()` itself.
-final class FeedbackSenderTests: XCTestCase {
+final class FeedbackSenderTests: IsolatedTestCase {
     private var directory: URL!
     private var clock: LockedBox<Date>!
     private var diagnostics: DiagnosticBus!

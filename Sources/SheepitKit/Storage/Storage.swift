@@ -16,11 +16,24 @@ extension StorageProvider {
     func synchronize() -> Bool { true }
 }
 
+/// The `UserDefaults` suite every client persists to: `ai.goatech.sdk`, always, in a shipped app.
+///
+/// `name` is a seam for SheepitKit's own test target alone (`StorageIsolation` there). The suite is
+/// per USER, not per process, so concurrent test processes on one machine (two clones, the
+/// self-hosted runners) shared device id, session and config-cache keys and failed different suites
+/// each run. Nothing here detects XCTest: a customer's app-hosted tests keep the production suite.
+enum SDKStorageSuite {
+    static let production = "ai.goatech.sdk"
+    nonisolated(unsafe) static var name = production
+}
+
 /// UserDefaults-backed storage for production use.
 final class UserDefaultsStorage: StorageProvider, @unchecked Sendable {
     private let defaults: UserDefaults
+    let suiteName: String?
 
     init(suiteName: String? = nil) {
+        self.suiteName = suiteName
         self.defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
     }
 

@@ -14,7 +14,7 @@ import SheepitCrashHandler
 /// device does, and never raises a signal. `start()` installs the process-global handler into
 /// that temp dir's `current.crash`; `stop()` uninstalls it before the test returns (same
 /// discipline as `CrashContextDeviceProfileTests`).
-final class CrashUploadRetentionTests: XCTestCase {
+final class CrashUploadRetentionTests: IsolatedTestCase {
     private var dir: URL!
 
     override func setUp() {
@@ -435,7 +435,7 @@ final class CrashUploadRetentionTests: XCTestCase {
     }
 }
 
-final class PendingCrashStoreLocationTests: XCTestCase {
+final class PendingCrashStoreLocationTests: IsolatedTestCase {
     /// iOS purges Caches under storage pressure — a report waiting out an outage must not live
     /// there.
     func testTheProductionQueueIsInApplicationSupportNotCaches() {
@@ -509,7 +509,7 @@ final class PendingCrashStoreLocationTests: XCTestCase {
 }
 
 /// The store's own invariants, independent of `CrashReporter`.
-final class PendingCrashStoreAdoptTests: XCTestCase {
+final class PendingCrashStoreAdoptTests: IsolatedTestCase {
     func testAFailedAdoptionEvictsNothing() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("sheepit-adopt-\(UUID().uuidString)", isDirectory: true)
@@ -532,7 +532,7 @@ final class PendingCrashStoreAdoptTests: XCTestCase {
 
 /// The disabled path, driven through `SheepitClient` — the only thing that builds a
 /// `CrashReporter`, and it builds none when crash reporting is off. The queue must still age out.
-final class DisabledCrashReportingReapTests: XCTestCase {
+final class DisabledCrashReportingReapTests: IsolatedTestCase {
     private var dir: URL!
 
     override func setUp() {

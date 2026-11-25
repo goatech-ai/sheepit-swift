@@ -16,7 +16,7 @@ import XCTest
 /// on a real device — that needs an Xcode run. What IS covered: the session
 /// state machine (via an injected clock), that the observer's foreground
 /// action runs, and that a real client emits the event on a fresh session.
-final class SessionRolloverTests: XCTestCase {
+final class SessionRolloverTests: IsolatedTestCase {
     private func makeContext(
         storage: StorageProvider = InMemoryStorage(),
         clock: TestClock
@@ -189,7 +189,7 @@ final class SessionRolloverTests: XCTestCase {
 }
 
 /// The foreground trigger, at the seam the macOS test host can reach.
-final class ForegroundSessionCheckTests: XCTestCase {
+final class ForegroundSessionCheckTests: IsolatedTestCase {
     func testForegroundCheckRunsTheInjectedAction() async {
         let ran = ActorFlag()
         let observer = AppLifecycleObserver(
@@ -327,8 +327,8 @@ private actor SessionRecorder {
 /// process and fires device-registration traffic at the production API, which
 /// crashed the suite ~20-30% of runs — in whichever file happened to run next.
 /// See `SecretKeyGuardTests.swift:29-34`.
-final class SessionStartEmissionTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class SessionStartEmissionTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     /// `SheepitClient` hardcodes its `UserDefaults` suite, so a session left
     /// behind by an earlier run (or by another test) would be resumed and no
@@ -442,8 +442,8 @@ final class SessionStartEmissionTests: XCTestCase {
 /// at construction time, and `SheepitClient` always uses that real suite, never
 /// `InMemoryStorage` — the same reason `BeginWorkDiskAndDestroyRaceTests` seeds/restores
 /// keys directly rather than injecting a test double.
-final class IsFirstSessionPropertyTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class IsFirstSessionPropertyTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     private func clearStoredSession() {
         guard let defaults = UserDefaults(suiteName: suiteName) else { return }
@@ -569,7 +569,7 @@ private final class EventNameRecorder: @unchecked Sendable {
 /// first event's context at batch level for an API that predates per-event context,
 /// and that API files EVERY event under it. So the flush still splits by session,
 /// or on such an API the tail of the batch is filed under the wrong one.
-final class SessionBatchGroupingTests: XCTestCase {
+final class SessionBatchGroupingTests: IsolatedTestCase {
     private func event(_ name: String, session: String) -> EnrichedEvent {
         EnrichedEvent(
             eventId: UUID().uuidString,
@@ -650,8 +650,8 @@ final class SessionBatchGroupingTests: XCTestCase {
 /// `Package.swift` ships both, and the foreground notification lives behind
 /// `#if canImport(UIKit) && !os(watchOS)`. Without this a session there would
 /// last the whole process lifetime.
-final class PlatformIndependentRolloverTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class PlatformIndependentRolloverTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     private func clearStoredSession() {
         guard let defaults = UserDefaults(suiteName: suiteName) else { return }

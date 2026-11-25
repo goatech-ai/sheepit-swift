@@ -5,7 +5,7 @@ import SheepitCrashHandler
 /// sections (layout: <mach-o/compact_unwind.h>). They decide whether the link register is
 /// recorded as frame 1: wrong, and every report either shows the crashing function twice or
 /// loses the caller of a frameless leaf such as `objc_msgSend`.
-final class CrashUnwindInfoTests: XCTestCase {
+final class CrashUnwindInfoTests: IsolatedTestCase {
     private let frame: UInt32 = 0x0400_0000      // UNWIND_ARM64_MODE_FRAME
     private let frameless: UInt32 = 0x0200_0000  // UNWIND_ARM64_MODE_FRAMELESS
 

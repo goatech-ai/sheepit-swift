@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// The actual client's publication callback obeys exposure ordering and never invokes host code locked.
-final class CrashIdentityPublicationRaceTests: XCTestCase {
+final class CrashIdentityPublicationRaceTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

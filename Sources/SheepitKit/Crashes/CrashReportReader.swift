@@ -62,7 +62,7 @@ enum CrashReportReader {
             stackTrace: stackTrace,
             threadInfo: threadInfo.isEmpty ? nil : threadInfo,
             isForeground: ctx.is_foreground,
-            freeMemoryMb: ctx.free_memory_mb > 0 ? Int(ctx.free_memory_mb) : nil,
+            freeMemoryMb: freeMemoryMb(ctx.free_memory_mb, sentinelWriter: supplement?.writesMemorySentinel == true),
             freeDiskMb: ctx.free_disk_mb > 0 ? Int(ctx.free_disk_mb) : nil,
             // Clamped: the schema is 0...100 and a 400 is permanent, so a corrupt byte from disk
             // must not cost the report.
@@ -93,6 +93,14 @@ enum CrashReportReader {
             payload.imagesTruncated = supplement.imagesTruncated ? true : nil
         }
         return payload
+    }
+
+    /// `free_memory_mb` as shipped. A build that writes `SHEEPIT_FREE_MEMORY_UNSET` (its supplement says so)
+    /// has a real 0 (an OOM crash); an older capture zero-filled "never sampled", so its 0 is absent. Above
+    /// `Int32.max` (the sentinel included) the server's integer column would reject the whole report: nil.
+    static func freeMemoryMb(_ raw: UInt32, sentinelWriter: Bool) -> Int? {
+        guard raw <= UInt32(Int32.max), raw > 0 || sentinelWriter else { return nil }
+        return Int(raw)
     }
 
     /// The supplement's message (up to 1023 bytes), else the frozen 512-byte field, else — for a

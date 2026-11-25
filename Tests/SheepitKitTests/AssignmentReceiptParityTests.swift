@@ -2,7 +2,7 @@ import XCTest
 @testable import SheepitKit
 
 /// Whole-receipt identity, validated recovery and persisted-state parity with the approved protocol.
-final class AssignmentReceiptParityTests: XCTestCase {
+final class AssignmentReceiptParityTests: IsolatedTestCase {
     func testDeviceOnlyAndEmptySetsRequireTheWholeAppliedIdentityBeforeRecovery() throws {
         let member = try JSONDecoder().decode(SDKExperimentAssignment.self,
             from: Data(#"{"variant_key":"treatment","payload":{},"subject_kind":"device"}"#.utf8))

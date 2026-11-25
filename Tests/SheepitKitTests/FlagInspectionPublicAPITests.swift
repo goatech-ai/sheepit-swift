@@ -7,7 +7,7 @@
 import XCTest
 import SheepitKit
 
-final class FlagInspectionPublicAPITests: XCTestCase {
+final class FlagInspectionPublicAPITests: IsolatedTestCase {
     // Raw UserDefaults.standard key the SDK persists debug overrides
     // under (see packages/sdk-swift/Sources/SheepitKit/Flags/FlagManager.swift).
     private static let overridesKey = "lp_debug_overrides"

@@ -98,7 +98,7 @@ extension SheepitClient {
             var props = Self.errorCaptureProperties(reserved: reserved, attributes: attributes)
             if suppressedCount > 0 { props["suppressed_count"] = suppressedCount }
             if droppedCount > 0 { props["dropped_count"] = droppedCount }
-            track(SDKErrorEvent.name, properties: props)
+            trackWithOwnBreadcrumb(SDKErrorEvent.name, properties: props)
             addBreadcrumb(
                 category: "error",
                 message: Self.boundedScreenName(reserved["message"] as? String ?? "")

@@ -4,7 +4,7 @@ import XCTest
 /// `apiUrl` may carry a path — a same-origin proxy such as `https://app.example.com/_sheepit`
 /// in front of the API. `HTTPClient` joins it to each endpoint with `appendingPathComponent`,
 /// which must keep the base path and must not produce `//v1/...` from a trailing slash.
-final class HTTPClientBaseURLPathTests: XCTestCase {
+final class HTTPClientBaseURLPathTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         StubURLProtocol.reset()

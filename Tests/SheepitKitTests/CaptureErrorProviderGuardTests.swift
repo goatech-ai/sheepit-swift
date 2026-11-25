@@ -10,7 +10,7 @@ import XCTest
 ///
 /// 🔴 Provider registration is PROCESS-GLOBAL: every test uses its own domain and unregisters it
 /// in a `defer`. A crash here is the regression (mutation evidence: PR body, "Round 5").
-final class CaptureErrorProviderGuardTests: XCTestCase {
+final class CaptureErrorProviderGuardTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

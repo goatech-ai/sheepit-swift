@@ -6,7 +6,7 @@ import XCTest
 /// installs a newer placeholder, and the plain `setDeviceId` there overwrote it with the first
 /// rotation's id. Now a compare-and-set, as the launch path (`adoptLaunchRegistration`). Also the
 /// C5 replacement's guard for a device the client already left (`replaceErasedDevice`).
-final class DeviceRotationAdoptRaceTests: XCTestCase {
+final class DeviceRotationAdoptRaceTests: IsolatedTestCase {
     private static let replacedId = "dev_replaced_adopt_race"
 
     override func setUp() {

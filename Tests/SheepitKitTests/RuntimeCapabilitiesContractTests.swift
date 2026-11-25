@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import SheepitKit
 
-final class RuntimeCapabilitiesContractTests: XCTestCase {
+final class RuntimeCapabilitiesContractTests: IsolatedTestCase {
     private let legacy = """
     {"runtime_attribution_version":1,"max_runtime_context_bytes":8192,
      "per_event_analytics_context":true,"per_metric_performance_context":true,

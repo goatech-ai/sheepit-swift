@@ -4,7 +4,7 @@ import XCTest
 /// The cache-age limits through a real `SheepitClient`: `status().configFreshness`, the
 /// `config_source` / `config_age_ms` exposure properties, `reset()`, and validation of
 /// `configStaleAfter` / `configOfflineMaxAge`, including after a direct mutation of the `var`s.
-final class CachedConfigStatusTests: XCTestCase {
+final class CachedConfigStatusTests: IsolatedTestCase {
     private static let hour: TimeInterval = 3600
     private static let launch = Date(timeIntervalSince1970: 1_800_000_000)
     private static let body = #"""

@@ -8,7 +8,7 @@ import SheepitCrashHandler
 /// `__crash_info` section the struct below imitates (8 × uint64: version, message,
 /// signature_string, backtrace, message2, thread, dialog_mode, abort_cause). Which image holds
 /// it on a real device is only provable on one (plan U-2); this pins the parsing.
-final class CrashAnnotationParserTests: XCTestCase {
+final class CrashAnnotationParserTests: IsolatedTestCase {
     private struct Annotations {
         var version: UInt64
         var message: UInt64 = 0

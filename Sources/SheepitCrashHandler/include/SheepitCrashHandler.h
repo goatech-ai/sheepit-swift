@@ -49,6 +49,10 @@ typedef struct {
     uint32_t magic;
 } sheepit_crash_context_t;
 
+// `free_memory_mb` is set to this at install and replaced by the first sample, so a real 0 MB
+// (an OOM crash) reads differently from "never sampled" (macOS, or a crash before the first sample).
+#define SHEEPIT_FREE_MEMORY_UNSET 0xFFFFFFFFu
+
 #define SHEEPIT_CRASH_CONTEXT_MAGIC 0x4C504358  // bytes "LPCX" — FROZEN on-disk magic (back-compat); do not change
 
 // ── Breadcrumb Ring Buffer ──────────────────────────────────────────

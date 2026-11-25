@@ -7,7 +7,7 @@ import XCTest
 /// non-string). Every fixture here puts its hazard under a key Foundation actually reads, and each
 /// test was confirmed to crash or fail with the `localizedDescription` call restored (PR body,
 /// "Round 3"). A crash in these tests is the regression, not flakiness.
-final class CaptureErrorRound3Tests: XCTestCase {
+final class CaptureErrorRound3Tests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()

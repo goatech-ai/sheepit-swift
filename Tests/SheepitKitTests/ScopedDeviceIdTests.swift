@@ -6,7 +6,7 @@ import XCTest
 /// install's unscoped `gt_device_id` is carried into the first scope that launches, byte-for-byte,
 /// and then deleted (sdk-js `migrateUnscopedDeviceId()`), so another scope mints its own id. 0.9.x
 /// kept one unscoped id for every scope.
-final class ScopedDeviceIdTests: XCTestCase {
+final class ScopedDeviceIdTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
     private static let configA = SheepitConfig(
         apiKey: "lp_pub_tst_\(hex)", apiUrl: "https://stub.invalid", crashes: CrashConfig(enabled: false))

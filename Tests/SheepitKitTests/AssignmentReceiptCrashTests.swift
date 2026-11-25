@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Actual owned reporter publication uses N1's single full-identity cohort; saved reports never repair.
-final class AssignmentReceiptCrashTests: XCTestCase {
+final class AssignmentReceiptCrashTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

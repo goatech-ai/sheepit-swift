@@ -223,8 +223,8 @@ final class EventQueue: @unchecked Sendable {
         return drained
     }
 
-    /// The oldest `limit` events, removed; the rest stay queued. `Transport.flush()` takes no
-    /// more than the offline queue can hold, so a failed flush persists everything it took.
+    /// The oldest `limit` events, removed; the rest stay queued. Used for offline/backoff
+    /// persistence; healthy delivery drains independently of the offline retention capacity.
     func drain(upTo limit: Int) -> [EnrichedEvent] {
         lock.lock()
         defer { lock.unlock() }
@@ -232,6 +232,32 @@ final class EventQueue: @unchecked Sendable {
         let drained = Array(events.prefix(count))
         events.removeFirst(count)
         return drained
+    }
+
+    /// Put events a failed flush could not persist back at the FRONT, ahead of anything tracked
+    /// since the drain, so FIFO order holds. Over capacity, the oldest are dropped, the same
+    /// policy as `add(_:)`. This keeps 0.11.0's retention: before 0.12.0 a failed flush only ever
+    /// took what fit on disk, and the rest stayed here.
+    func requeueFront(_ returned: [EnrichedEvent]) {
+        guard !returned.isEmpty else { return }
+        lock.lock()
+        var merged = returned + events
+        let overflow = max(0, merged.count - maxSize)
+        if overflow > 0 { merged.removeFirst(overflow) }
+        events = merged
+        lock.unlock()
+
+        guard overflow > 0 else { return }
+        diagnostics?.emit(
+            .warn,
+            .transport,
+            code: "queue.overflow_evicted",
+            message: "Event queue full (\(maxSize)) — dropped \(overflow) of the oldest events",
+            data: [
+                "max_size": AnyCodable(maxSize),
+                "dropped_count": AnyCodable(overflow),
+            ]
+        )
     }
 
     func size() -> Int {

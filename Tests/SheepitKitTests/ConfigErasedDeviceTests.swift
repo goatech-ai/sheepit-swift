@@ -7,7 +7,7 @@ import XCTest
 /// re-registration re-created the erased id. It is now replaced as after an identify 404
 /// (`DeviceRotation.replaceErasedDevice`): a fresh lowercase UUIDv4 is registered and its config
 /// fetched. Also SK-Q10: a stale unresolved answer no longer clears a newer resolved record.
-final class ConfigErasedDeviceTests: XCTestCase {
+final class ConfigErasedDeviceTests: IsolatedTestCase {
     private static let resolvedBody = #"{"data":{"config_version":"7","etag":"\"v7\"","flags":{"native_home":true},"experiments":{}}}"#
     private static let defaultsBody = #"{"data":{"config_version":"7","etag":"\"u7\"","flags":{"native_home":false},"experiments":{}}}"#
     /// What the server answers the fresh device once it has a row: a kill switch flipped meanwhile.

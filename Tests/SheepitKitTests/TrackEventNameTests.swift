@@ -6,9 +6,9 @@ import XCTest
 /// process in a release build on a caller's empty/whitespace-only event name — the exact
 /// "must not abort the host app" property #972 shipped for a rejected API key, but which
 /// never got applied here.
-final class TrackEventNameTests: XCTestCase {
+final class TrackEventNameTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
-    private let suiteName = "ai.goatech.sdk"
+    private let suiteName = StorageIsolation.suiteName
 
     /// `SheepitClient` hardcodes its `UserDefaults` suite, so a session left behind by an
     /// earlier test would be resumed and `$session_start` would not fire from `start()` —

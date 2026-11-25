@@ -91,13 +91,31 @@ extension CrashReporter {
     }
 
     /// Memory the process may still allocate before the OS kills it, in MB; nil where
-    /// `os_proc_available_memory()` does not exist (macOS). iOS 13+, so within the iOS 16 floor.
+    /// `os_proc_available_memory()` does not exist (macOS), is unmeasured (Mac Catalyst, an iOS app
+    /// on Apple silicon) or cannot answer: it returns 0 for a process that is not an app (an
+    /// extension), and that 0 is not a reading. iOS 13+, so within the iOS 16 floor.
     static func availableMemoryMB() -> UInt32? {
         #if os(iOS) || os(tvOS) || os(watchOS)
-        return UInt32(clamping: os_proc_available_memory() / (1024 * 1024))
+        #if targetEnvironment(macCatalyst)
+        return nil
+        #else
+        return availableMemoryMB(
+            rawBytes: UInt64(os_proc_available_memory()),
+            bundlePath: Bundle.main.bundlePath,
+            runsOnMac: ProcessInfo.processInfo.isiOSAppOnMac
+        )
+        #endif
         #else
         return nil
         #endif
+    }
+
+    /// Nil on a Mac (never measured there); otherwise 0 bytes is a real reading (about to be
+    /// killed) only from an app bundle (`.app`, not `.appex`).
+    static func availableMemoryMB(rawBytes: UInt64, bundlePath: String, runsOnMac: Bool) -> UInt32? {
+        if runsOnMac { return nil }
+        if rawBytes == 0 && !bundlePath.hasSuffix(".app") { return nil }
+        return UInt32(clamping: rawBytes / (1024 * 1024))
     }
 
     /// Add a breadcrumb. Thread-safe (the C layer uses atomic writes).

@@ -2,7 +2,7 @@ import XCTest
 @testable import SheepitKit
 
 /// New publication diagnostics run after all outer identity/reset mutations and bind scheduling.
-final class CrashIdentityCallbackOrderTests: XCTestCase {
+final class CrashIdentityCallbackOrderTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

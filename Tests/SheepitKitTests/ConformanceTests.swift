@@ -11,7 +11,7 @@ import XCTest
 /// cannot hide behind a stale copy.
 ///
 /// See packages/conformance/README.md.
-final class ConformanceTests: XCTestCase {
+final class ConformanceTests: IsolatedTestCase {
 
     private static var corpusURL: URL {
         // <repo>/packages/sdk-swift/Tests/SheepitTests/ConformanceTests.swift
@@ -24,11 +24,18 @@ final class ConformanceTests: XCTestCase {
             .appendingPathComponent("conformance")
     }
 
+    /// The one name both the declaration test and `testURLScrubVectors` use, so a file cannot be
+    /// declared as run here while nothing runs it.
+    private static let urlScrubCorpus = "privacy/url-scrub.json"
+
+    private enum CorpusError: Error { case notAnObject(String) }
+
     private func load(_ name: String) throws -> [String: Any] {
         let url = Self.corpusURL.appendingPathComponent(name)
         let data = try Data(contentsOf: url)
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw XCTSkip("corpus \(name) is not a JSON object")
+            XCTFail("corpus \(name) is not a JSON object")
+            throw CorpusError.notAnObject(name)
         }
         return obj
     }
@@ -43,6 +50,130 @@ final class ConformanceTests: XCTestCase {
                 "\(name) describes a bucketing version this SDK does not implement"
             )
         }
+    }
+
+    /// Subdirectory corpora. The two suites that run `sessions/timelines.json` live in
+    /// SessionConformanceTests; `privacy/url-scrub.json` runs in `testURLScrubVectors`. An
+    /// undeclared file fails here, so a new corpus file must be named in one of the lists.
+    func testEverySubdirectoryCorpusFileIsDeclared() throws {
+        let runElsewhere = ["sessions/timelines.json"]
+        let runHere = [Self.urlScrubCorpus]
+        let notYetAdopted: [String] = []
+        let nonVector = ["privacy/README.md"]
+
+        let root = Self.corpusURL
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]))
+        var nested: [String] = []
+        for case let url as URL in enumerator {
+            guard (try url.resourceValues(forKeys: [.isRegularFileKey])).isRegularFile == true else { continue }
+            let rel = String(url.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count + 1))
+            if rel.contains("/") && !rel.split(separator: "/").contains(where: { $0.hasPrefix(".") }) {
+                nested.append(rel)
+            }
+        }
+        XCTAssertEqual(nested.sorted(), (runElsewhere + runHere + notYetAdopted + nonVector).sorted())
+    }
+
+    // MARK: - privacy/url-scrub.json
+
+    /// Every vector runs. A runtime whose strings cannot hold a lone surrogate (Swift) names the
+    /// vectors marked `requires: "utf16_lone_surrogates"` as skipped, never drops them silently;
+    /// any other `requires` or `kind` fails the suite.
+    func testURLScrubVectors() throws {
+        let corpus = try load(Self.urlScrubCorpus)
+        XCTAssertEqual(corpus["privacy_url_scrub_version"] as? Int, 1)
+        let vectors = try XCTUnwrap(corpus["vectors"] as? [[String: Any]])
+        XCTAssertEqual(vectors.count, 128, "url-scrub corpus did not load whole")
+
+        var skipped: [String] = []
+        var ran = 0
+        for v in vectors {
+            let id = v["id"] as? String ?? "?"
+            if let requires = v["requires"] as? String {
+                XCTAssertEqual(requires, "utf16_lone_surrogates", "\(id): unknown requirement")
+                skipped.append(id)
+                continue
+            }
+            let b64 = try XCTUnwrap(v["input_utf8_base64"] as? String, "\(id): no input")
+            let input = String(decoding: try XCTUnwrap(Data(base64Encoded: b64), "\(id): bad base64"), as: UTF8.self)
+            let expected = try XCTUnwrap(v["expected"] as? String, "\(id): no expectation")
+            let actual: String
+            switch v["kind"] as? String {
+            case "path", "url":
+                let policy: URLScrub.QueryPolicy
+                switch v["query_policy"] as? String {
+                case "drop": policy = .drop
+                case "allowlist": policy = .allowlist
+                default: XCTFail("\(id): unknown query_policy"); continue
+                }
+                actual = URLScrub.scrubPath(input, queryPolicy: policy)
+            case "campaign_value":
+                actual = URLScrub.campaignValue(input)
+            default:
+                XCTFail("\(id): unknown kind \(String(describing: v["kind"]))"); continue
+            }
+            XCTAssertEqual(actual, expected, "url-scrub vector \(id) (\(v["note"] as? String ?? ""))")
+            ran += 1
+        }
+        XCTAssertEqual(ran + skipped.count, vectors.count)
+        print("url-scrub vectors: ran \(ran), skipped \(skipped.count) (utf16_lone_surrogates): \(skipped.joined(separator: ", "))")
+    }
+
+    /// A screen path always uses drop, including full URL inputs. Allowlist/campaign-value
+    /// vectors do not apply; the API intentionally omits the property for an empty input.
+    func testScreenPathURLScrubVectors() async throws {
+        let corpus = try load(Self.urlScrubCorpus)
+        let vectors = try XCTUnwrap(corpus["vectors"] as? [[String: Any]])
+        let filtered = vectors.filter {
+            ($0["kind"] as? String == "path" || $0["kind"] as? String == "url")
+                && $0["query_policy"] as? String == "drop"
+        }
+        XCTAssertFalse(filtered.isEmpty, "drop-policy path/URL vectors must load")
+        SharedSDKStorage.clear()
+        StubURLProtocol.reset()
+        TeardownFlushes.install()
+        let paths = LockedBox<[String?]>([])
+        var config = SheepitConfig(
+            apiKey: "lp_pub_tst_\(String(repeating: "a", count: 64))",
+            apiUrl: "https://stub.invalid",
+            flushSize: 1000,
+            crashes: CrashConfig(enabled: false)
+        )
+        config.onEvent = { @Sendable name, properties in
+            if name == "$screen" { paths.mutate { $0.append(properties?["path"] as? String) } }
+        }
+        let client = SheepitClient.createForTesting(
+            config: config, now: { Date() },
+            urlProtocolClasses: [StubURLProtocol.self], beginsWork: false
+        )
+        addTeardownBlock {
+            client.destroy()
+            await TeardownFlushes.drain(context: "screen path conformance")
+            SharedSDKStorage.clear()
+            StubURLProtocol.reset()
+        }
+
+        var skipped: [String] = []
+        var ran = 0
+        for v in filtered {
+            let id = try XCTUnwrap(v["id"] as? String)
+            if let requires = v["requires"] as? String {
+                XCTAssertEqual(requires, "utf16_lone_surrogates", id)
+                skipped.append(id)
+                continue
+            }
+            let b64 = try XCTUnwrap(v["input_utf8_base64"] as? String, id)
+            let input = String(decoding: try XCTUnwrap(Data(base64Encoded: b64), id), as: UTF8.self)
+            let expected = try XCTUnwrap(v["expected"] as? String, id)
+            paths.mutate { $0.removeAll() }
+            client.screen("Web page", path: input)
+            let sent = paths.get()
+            XCTAssertEqual(sent.count, 1, id)
+            XCTAssertEqual(sent.first ?? nil, input.isEmpty ? nil : expected, id)
+            ran += 1
+        }
+        XCTAssertEqual(skipped, ["path-043", "path-044", "path-045"])
+        XCTAssertEqual(ran + skipped.count, filtered.count, "every drop-policy path/URL vector must run or be named as skipped")
     }
 
     // MARK: - hash.json

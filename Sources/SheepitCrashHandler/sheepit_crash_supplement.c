@@ -67,6 +67,7 @@ int sheepit_crash_supplement_install(const char *supplement_file_path, const cha
     memset(map, 0, sizeof(sheepit_crash_supplement_v3_t));
     sheepit_crash_cohort_set(NULL, NULL, NULL, NULL, false);
     supp->format_version = SHEEPIT_SUPPLEMENT_COHORT_VERSION;
+    supp->flags = SHEEPIT_SUPPLEMENT_MEMORY_SENTINEL;
     sheepit_internal_strlcpy(supp->arch, build_arch(), sizeof(supp->arch));
     sheepit_internal_strlcpy(supp->sdk_version, sdk_version ? sdk_version : "", sizeof(supp->sdk_version));
 

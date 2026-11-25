@@ -4,7 +4,7 @@ import XCTest
 /// Races between two clients' feedback queues in one process (each client builds its own
 /// `PendingFeedbackStore`): `reset()` against another client's write, the start-time reaper
 /// against a live client's enqueue, and submissions while a send is stalled.
-final class FeedbackConcurrencyTests: XCTestCase {
+final class FeedbackConcurrencyTests: IsolatedTestCase {
     private var base: URL!
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -108,24 +108,26 @@ final class FeedbackConcurrencyTests: XCTestCase {
             appVersionOverride: nil,
             sleep: { _ in try? await Task.sleep(for: .seconds(3600)) }
         )
-        FeedbackStubProtocol.responseDelay = 1.0
+        FeedbackStubProtocol.holdResponses()   // a gate the test opens, not a timer a slow host can outrun
         let stalled = Task { await sender.submit(try submission("stalled")) }
         let deadline = Date().addingTimeInterval(5)
         while FeedbackStubProtocol.feedbackRequests.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(FeedbackStubProtocol.feedbackRequests.count, 1)
 
-        let started = Date()
+        // The gate stays shut while the 20 submissions run, so any that waited on the stalled request
+        // would never return; the watchdog turns that regression into failed assertions, not a hang.
+        let watchdog = Task { try await Task.sleep(for: .seconds(60)); FeedbackStubProtocol.releaseHeld() }
+        defer { watchdog.cancel() }
         for index in 0..<20 {
             let result = await sender.submit(try submission("m\(index)"))
             XCTAssertEqual(result, .queued)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 0.8, "no caller waited for the stalled request")
         XCTAssertEqual(sender.store.entries().count, FeedbackSender.maxItems)
         XCTAssertEqual(FeedbackStubProtocol.feedbackRequests.count, 1, "nothing else went out meanwhile")
 
+        FeedbackStubProtocol.releaseHeld()
         let first = try await stalled.value
         XCTAssertEqual(first, .sent(id: "fb-1"))
-        FeedbackStubProtocol.responseDelay = 0
         await sender.drain()
         XCTAssertEqual(FeedbackStubProtocol.maxInFlight, 1)
         XCTAssertTrue(sender.store.entries().isEmpty)

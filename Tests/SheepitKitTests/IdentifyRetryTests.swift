@@ -7,8 +7,8 @@ import XCTest
 ///
 /// Shares the `ai.goatech.sdk` suite with every other client suite, so `setUp`/`tearDown` clear
 /// every key these tests depend on (see `ExperimentAttributionClientTests` for why).
-final class IdentifyRetryTests: XCTestCase {
-    private static let suite = "ai.goatech.sdk"
+final class IdentifyRetryTests: IsolatedTestCase {
+    private static let suite = StorageIsolation.suiteName
 
     private static func clearStorage() {
         guard let defaults = UserDefaults(suiteName: suite) else { return }

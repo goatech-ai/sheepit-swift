@@ -194,6 +194,7 @@ int sheepit_crash_handler_install(const char *crash_file_path) {
     s_mmap_fd = fd;
     s_report = (sheepit_crash_report_t *)map;
     memset(s_report, 0, s_mmap_size);
+    s_report->context.free_memory_mb = SHEEPIT_FREE_MEMORY_UNSET;
 
     // Initialize breadcrumb ring magic
     s_report->breadcrumbs.magic = SHEEPIT_BREADCRUMB_MAGIC;

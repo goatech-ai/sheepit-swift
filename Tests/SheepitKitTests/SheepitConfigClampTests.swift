@@ -8,7 +8,7 @@ import XCTest
 /// `start() -> emitSessionStartIfOwed() -> track("$session_start")` enqueues an event during
 /// construction — so `SheepitConfig(maxQueueSize: 0)` aborted the host process from inside
 /// `create()`, exactly the class of defect this whole PR series exists to close.
-final class SheepitConfigClampTests: XCTestCase {
+final class SheepitConfigClampTests: IsolatedTestCase {
     private static let hex = String(repeating: "a", count: 64)
 
     func testMaxQueueSizeZeroIsClampedToOne() {
@@ -31,13 +31,13 @@ final class SheepitConfigClampTests: XCTestCase {
     /// before `create()` returns, which fails the test binary rather than this one test.
     ///
     /// The trap is only reachable when `start()` actually enqueues `$session_start` — which
-    /// requires a NEW session. This is the REAL, hardcoded `ai.goatech.sdk` suite every live
+    /// requires a NEW session. This is the REAL `SDKStorageSuite` suite every live
     /// client in this test target shares, so a session another test left live moments ago
     /// (well inside the 30-minute idle window) would otherwise make `$session_start` a no-op
     /// and this test pass for the wrong reason even without the M2 fix. Seeding an expired
     /// session forces a genuinely new one.
     func testCreateWithMaxQueueSizeZeroDoesNotTrap() {
-        let defaults = UserDefaults(suiteName: "ai.goatech.sdk")!
+        let defaults = UserDefaults(suiteName: StorageIsolation.suiteName)!
         let originalSessionId = defaults.string(forKey: StorageKeys.sessionId)
         let originalLastSeen = defaults.string(forKey: StorageKeys.sessionLastSeen)
         defer {

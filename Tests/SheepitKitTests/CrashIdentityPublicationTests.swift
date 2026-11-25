@@ -3,7 +3,7 @@ import SheepitCrashHandler
 @testable import SheepitKit
 
 /// Identity transitions publish synchronously through the real client, without a session rollover.
-final class CrashIdentityPublicationTests: XCTestCase {
+final class CrashIdentityPublicationTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()

@@ -29,6 +29,33 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-24
+
+### Upgrading from 0.11.0
+
+- **Pin `exact: "0.12.0"`.** No public API is removed or renamed. Added: `refreshConfig()`, `screen(_:path:properties:)` and
+  `SheepitConfig.maxOfflineQueueSize` (100...2,000, default 500). A function reference such as
+  `let f = client.screen` now needs a type annotation, because `screen` has a second overload.
+
+### Added
+
+- Public `refreshConfig() async` and `refreshConfig(completion:)` revalidate and apply current flags without a relaunch. Explicit calls bypass the foreground throttle and share compatible in-flight configuration requests. App foreground transitions request a refresh at most once per 30 seconds, measured on a clock that keeps running while the device sleeps; network failures retain the last configuration. The automatic foreground refresh is UIKit-only (iOS, iPadOS, tvOS, Mac Catalyst); macOS and watchOS apps call `refreshConfig()` themselves.
+
+- `screen(_:path:properties:)` accepts a bare path or full HTTP(S) URL, masks identifier-like path segments and drops the origin, fragment and every query parameter.
+- `SheepitConfig.maxOfflineQueueSize` configures persisted failed-event capacity (default 500, clamped to 100...2,000), with oldest-first eviction and startup backlog trimming. Healthy live delivery is independent of offline capacity. A retryable failed flush writes to disk only what fits; the rest stays in the in-memory queue (`maxQueueSize`), as in 0.11.0, so one failure never evicts events past the offline capacity.
+
+### Changed
+
+- `recordRequest`'s `error_message` is now a fixed text (`Network request failed` / `HTTP request failed`) and never embeds the error's own text or a URL. `error_name`, `error_domain` and `error_code` are unchanged.
+- A `track` crash breadcrumb now reads the event name plus at most two values from a fixed allowlist, e.g. `$flag_exposure flag_key=checkout flag_value=true`: `$flag_exposure` copies `flag_key` and `flag_value`, `$experiment_exposure` copies `experiment_key` and `variant`, and every other event, `$screen` included, copies `path` only. `$screen` still reads `$screen: <your screen label>` (unchanged), then its path. No other property is ever copied. `path` goes through the URL scrub, control characters and `=` are removed, each value is cut to 64 bytes, and the message to 255 bytes on a character boundary. `captureError` and `recordRequest` keep their `error` / `http` breadcrumbs and add no second one for their `$error` / `$http_error` events; the SDK's internal-failure `$error` keeps its single `sdk` breadcrumb. Events whose name starts with `$` get category `sdk`; the rest stay `track`.
+- A crash report whose last sampled free memory was 0 MB, captured by this build or later, from an app, now sends `free_memory_mb: 0` instead of omitting it. A process that cannot report memory (macOS, Mac Catalyst, an iOS app on a Mac, an app extension), a host that never sampled, a report captured by an older build, and a corrupt value above `Int32.max` still send nothing.
+
+### Fixed
+
+- For a non-http(s) scheme (ws, wss, file, custom) `recordRequest`'s `url` and `path` are just `scheme:` (e.g. `wss:`), per the shared rule; the `http` breadcrumb reads `GET wss: network_failure` instead of gluing the host to it.
+- `recordRequest` scrubs the `path` and `url` of `$http_error` with the cross-SDK URL-scrub rule (source: `packages/conformance/privacy`; reference implementation: `packages/sdk-server/src/request-name.ts`) and the `drop` query policy: id-like path segments become `:id`, matrix parameters are dropped, a path over 256 UTF-16 units becomes `/:id`. Repeat suppression keys on the unmasked path, held in memory only.
+- `captureError`'s `error_description` and other host-app error text are unchanged: the SDK sends error text as your code produced it, bounded and never rewritten. There is no free-text scrubbing.
+
 ## [0.11.0] - 2026-11-17
 
 ### Changed — coordinated receipt cutover

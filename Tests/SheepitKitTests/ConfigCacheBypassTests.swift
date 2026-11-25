@@ -12,7 +12,7 @@ import XCTest
 ///
 /// A real socket, not a `URLProtocol` stub: a stub protocol decides for itself whether to use a
 /// cached response, so it cannot show what the cache does to a real request.
-final class ConfigCacheBypassTests: XCTestCase {
+final class ConfigCacheBypassTests: IsolatedTestCase {
     private static let body = #"{"data":{"config_version":"7","etag":"\"v7\"","flags":{},"experiments":{}}}"#
 
     func testEveryConfigRequestReachesTheNetworkDespiteCacheableHeaders() async throws {

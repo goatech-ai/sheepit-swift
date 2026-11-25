@@ -8,7 +8,7 @@ import XCTest
 /// exposure" sweep) lives in `FlagInspectionPublicAPITests.swift`, which
 /// deliberately avoids `@testable import` per the SDK's public-API test
 /// convention.
-final class FlagInspectionManagerTests: XCTestCase {
+final class FlagInspectionManagerTests: IsolatedTestCase {
     // Raw UserDefaults.standard key FlagManager persists overrides
     // under — see `FlagValueJSONTests` for the same pattern.
     private static let overridesKey = "lp_debug_overrides"

@@ -5,7 +5,7 @@ import XCTest
 /// own failing ingest is never fed back as `$http_error` even when its host is allowlisted, and
 /// the burst limiter aged on its injected monotonic clock. The network is
 /// `AttributionCaptureProtocol` / `StubURLProtocol`, never the real one.
-final class RecordRequestWireTests: XCTestCase {
+final class RecordRequestWireTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         SharedSDKStorage.clear()
@@ -71,9 +71,9 @@ final class RecordRequestWireTests: XCTestCase {
         let probe = try XCTUnwrap(AttributionCaptureProtocol.event(named: "record_request_wire_probe"))
         let props = try XCTUnwrap(event["properties"] as? [String: Any])
         XCTAssertEqual(props as NSDictionary, [
-            "url": "https://api.example.com/v1/carts/7",
+            "url": "https://api.example.com/v1/carts/:id",
             "host": "api.example.com",
-            "path": "/v1/carts/7",
+            "path": "/v1/carts/:id",
             "method": "DELETE",
             "status": 409,
             "latency_ms": 87,

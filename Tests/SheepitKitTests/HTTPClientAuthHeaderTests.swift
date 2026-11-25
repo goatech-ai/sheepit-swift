@@ -6,7 +6,7 @@ import XCTest
 /// or plist) must not reach the wire untrimmed. Foundation's `URLRequest` silently drops the
 /// entire `Authorization` header rather than sending one with an embedded control character
 /// — so an untrimmed key does not fail loudly, it makes every request go out unauthenticated.
-final class HTTPClientAuthHeaderTests: XCTestCase {
+final class HTTPClientAuthHeaderTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         StubURLProtocol.reset()

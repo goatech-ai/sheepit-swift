@@ -5,7 +5,7 @@ import SheepitCrashHandler
 /// `screen(_:properties:)`: one call that both tracks a `$screen` event and sets the crash
 /// context's screen. Clients are constructed but never started (`constructOnlyForTesting`), so
 /// nothing here touches the network; events are observed through `config.onEvent`.
-final class ScreenEventTests: XCTestCase {
+final class ScreenEventTests: IsolatedTestCase {
     override func setUp() {
         SharedSDKStorage.clear()
         AttributionCaptureProtocol.reset()
@@ -65,6 +65,63 @@ final class ScreenEventTests: XCTestCase {
         let props = try XCTUnwrap(screens(events).first?.properties)
         XCTAssertEqual(props.count, 1)
         XCTAssertEqual(props["screen"] as? String, "Home")
+    }
+
+    func testScreenPathMasksIdentifiersAndDropsEveryQueryParameter() throws {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+
+        client.screen("Orders", path: "/orders/123?utm_source=news&token=private#details",
+                      properties: ["path": "/unsafe/456?token=private", "screen": "Spoofed", "step": 2])
+
+        let props = try XCTUnwrap(screens(events).first?.properties)
+        XCTAssertEqual(screens(events).count, 1)
+        XCTAssertEqual(props["path"] as? String, "/orders/:id")
+        XCTAssertEqual(props["screen"] as? String, "Orders")
+        XCTAssertEqual(props["step"] as? Int, 2)
+    }
+
+    func testScreenFullURLKeepsOnlyTheScrubbedPath() throws {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+
+        client.screen("Orders", path: "https://example.com/orders/123?x=1#details")
+
+        let props = try XCTUnwrap(screens(events).first?.properties)
+        XCTAssertEqual(props["path"] as? String, "/orders/:id")
+    }
+
+    func testNilAndEmptyScreenPathsAddNoProperty() throws {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+
+        client.screen("Home", path: nil)
+        client.screen("Home", path: "")
+
+        XCTAssertEqual(screens(events).count, 2)
+        for event in screens(events) {
+            let props = try XCTUnwrap(event.properties)
+            XCTAssertEqual(props.count, 1)
+            XCTAssertNil(props["path"])
+        }
+    }
+
+    func testOldScreenOverloadPreservesCallerAuthoredPath() throws {
+        let (client, events) = makeClient()
+        defer { client.destroy() }
+
+        client.screen("Orders", properties: ["path": "/orders/123?x=1"])
+
+        let props = try XCTUnwrap(screens(events).first?.properties)
+        XCTAssertEqual(props["path"] as? String, "/orders/123?x=1")
+    }
+
+    func testScreenPathSharesNameValidationAndDestroyedGuard() {
+        let (client, events) = makeClient()
+        client.screen("   ", path: "/orders/123")
+        client.destroy()
+        client.screen("Orders", path: "/orders/123")
+        XCTAssertTrue(screens(events).isEmpty)
     }
 
     func testTheCallerCannotOverrideTheScreenProperty() throws {

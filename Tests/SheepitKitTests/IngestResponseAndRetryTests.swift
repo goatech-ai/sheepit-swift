@@ -5,7 +5,7 @@ import XCTest
 /// (`Docs/Technical/PILOT_CORRECTNESS_DESIGN.md` §2.2). Each test asserts on the HTTP bodies a
 /// real `Transport` + `HTTPClient` produced, or on the persisted queue, and each one failed
 /// against the pre-S3c `Transport.swift`.
-final class IngestResponseAndRetryTests: XCTestCase {
+final class IngestResponseAndRetryTests: IsolatedTestCase {
     override func setUp() {
         super.setUp()
         S3cScriptedProtocol.reset()
@@ -190,7 +190,7 @@ final class IngestResponseAndRetryTests: XCTestCase {
 
     func testConcurrentFlushesAreSerializedSoTheySeeEachOthersBackOff() async {
         S3cScriptedProtocol.reset(script: [.status(500, "", [:]), .status(500, "", [:])])
-        let harness = makeHarness(offlineCapacity: 3)
+        let harness = makeHarness(offlineCapacity: 100)
         (0..<5).forEach { harness.queue.add(event("e\($0)")) }
 
         async let first: Void = harness.transport.flush()
@@ -208,7 +208,7 @@ final class IngestResponseAndRetryTests: XCTestCase {
         connectivity.setOnlineForTesting(false)
         let bus = DiagnosticBus()
         let queue = EventQueue(maxSize: 1000)
-        let offline = OfflineQueue(storage: InMemoryStorage(), maxSize: 3, diagnostics: bus)
+        let offline = OfflineQueue(storage: InMemoryStorage(), maxSize: 100, diagnostics: bus)
         let transport = Transport(
             http: HTTPClient(
                 config: SheepitConfig(apiKey: "lp_pub_tst_\(String(repeating: "a", count: 64))", apiUrl: "https://stub.invalid"),
@@ -221,26 +221,28 @@ final class IngestResponseAndRetryTests: XCTestCase {
             log: Logger(debug: false),
             diagnostics: bus
         )
-        (0..<5).forEach { queue.add(event("e\($0)")) }
+        (0..<105).forEach { queue.add(event("e\($0)")) }
 
         await transport.flush()
 
-        XCTAssertEqual(offline.size(), 3)
-        XCTAssertEqual(queue.size(), 2, "the rest waits in memory instead of being trimmed")
+        XCTAssertEqual(offline.size(), 100)
+        XCTAssertEqual(queue.size(), 5, "the rest waits in memory instead of being trimmed")
         XCTAssertFalse(bus.getRecentDiagnostics().contains { $0.code == "offline_queue.trimmed" })
         XCTAssertTrue(S3cScriptedProtocol.bodies.isEmpty)
     }
 
-    func testAFlushNeverTakesMoreThanAFailureCouldPersist() async {
+    func testFailedLiveFlushKeepsWhatDoesNotFitOnDiskInMemory() async {
         S3cScriptedProtocol.reset(script: [.status(500, "", [:])])
-        let harness = makeHarness(offlineCapacity: 3)
-        (0..<5).forEach { harness.queue.add(event("e\($0)")) }
+        let harness = makeHarness(offlineCapacity: 100)
+        let tracked = (0..<150).map { event("e\($0)") }
+        tracked.forEach { harness.queue.add($0) }
 
         await harness.transport.flush()
 
-        XCTAssertEqual(harness.offline.size(), 3)
-        XCTAssertEqual(harness.queue.size(), 2, "the rest waits in memory rather than being trimmed off disk")
-        XCTAssertTrue(diagnostics(harness, "offline_queue.trimmed").isEmpty)
+        // The oldest 100 go to disk, the other 50 back to the front of memory: nothing dropped.
+        XCTAssertEqual(harness.offline.peek().map(\.eventId), tracked.prefix(100).map(\.eventId))
+        XCTAssertEqual(harness.queue.drain().map(\.eventId), tracked.dropFirst(100).map(\.eventId))
+        XCTAssertTrue(diagnostics(harness, "offline_queue.trimmed").isEmpty, "a failed flush must not evict past capacity")
     }
 
     func testAnUnencodableEventIsDroppedAloneAndReported() async throws {

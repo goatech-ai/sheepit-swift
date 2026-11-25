@@ -13,8 +13,8 @@ import XCTest
 /// Transport-level tests but useless here: `start()` fires `POST /v1/devices/register` and
 /// `GET /v1/config` concurrently, and "register was called exactly once" is meaningless if
 /// a config-sync request can inflate (or satisfy) the same counter.
-final class DeviceRegistrationTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class DeviceRegistrationTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     /// `SheepitClient` hardcodes its `UserDefaults` suite (no storage-injection seam), so —
     /// same as `SessionStartEmissionTests` — isolation means clearing the specific keys this
@@ -380,6 +380,7 @@ final class DeviceRegistrationTests: XCTestCase {
 
         await waitUntil {
             RegistrationStubURLProtocol.requests(method: "POST", path: SDKEndpoints.deviceRegister).count >= 2
+                && SharedSDKStorage.isRegistered()
         }
 
         XCTAssertEqual(

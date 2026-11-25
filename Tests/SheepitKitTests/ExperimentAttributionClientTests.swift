@@ -8,8 +8,8 @@ import XCTest
 /// cached config there made a client apply `{"experiments":{}}` over a seeded assignment
 /// mid-test. `setUp`/`tearDown` clear every key this file depends on, and seeding tests wait for
 /// the start-up fetch (which follows the cache load) before seeding.
-final class ExperimentAttributionClientTests: XCTestCase {
-    private static let suite = "ai.goatech.sdk"
+final class ExperimentAttributionClientTests: IsolatedTestCase {
+    private static let suite = StorageIsolation.suiteName
     private typealias Labelled = (identity: ConfigIdentity, epoch: UInt64)
 
     private static func clearAttributionStorage() {
@@ -571,8 +571,17 @@ final class ExperimentAttributionClientTests: XCTestCase {
 
         client.identify(userId: userA)
         await client.awaitIdentityPostForTesting()
+        // 🔴 The fresh device's registration is held on the wire across the `track`. Unheld, the
+        // stub answers in microseconds: the rotation registers, adopts the device and applies its
+        // config while `track()` is still running, so the event legitimately carries the fresh
+        // device's arms. Whether it did depended only on thread timing.
+        AttributionCaptureProtocol.holdRegister = true
+        defer { AttributionCaptureProtocol.releaseHeldRegister() }
         client.reset()
+        let held = await waitUntil { AttributionCaptureProtocol.registerRequestCount == 1 }
+        XCTAssertTrue(held, "precondition: the rotation's registration reached the stub and is held")
         client.track(rightAfterReset)
+        AttributionCaptureProtocol.releaseHeldRegister()
         let rotated = await waitUntil { client.context.deviceId == minted }
         XCTAssertTrue(rotated, "precondition: the fresh device was adopted")
         for _ in 0..<50 where client.status().experimentCount == 0 {

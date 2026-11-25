@@ -14,8 +14,8 @@ import XCTest
 ///
 /// And a 400 used to count as a transient failure (`SDKError.badRequest` is not
 /// `.httpError(400)`), so the same doomed request was re-sent on every launch.
-final class DeviceRegistrationPayloadTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class DeviceRegistrationPayloadTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
 
     /// `deviceRegisterSchema`'s bounds, in UTF-16 code units (zod counts `String.length`).
     private let schemaMax: [String: Int] = [

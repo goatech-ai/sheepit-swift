@@ -8,8 +8,8 @@ import XCTest
 ///
 /// 🔴 A live client pins `apiUrl` at the stub host and disables crash capture; see
 /// `SessionStartEmissionTests` for why.
-final class ForegroundSessionTests: XCTestCase {
-    private let suiteName = "ai.goatech.sdk"
+final class ForegroundSessionTests: IsolatedTestCase {
+    private let suiteName = StorageIsolation.suiteName
     private var defaults: UserDefaults { UserDefaults(suiteName: suiteName)! }
 
     /// Also clears what makes `reset()` rotate the device. An earlier test that identified a

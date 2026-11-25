@@ -17,7 +17,7 @@ import SheepitKit
 /// `PublicSurfaceConstructibilityTests` below extends the same plain-import
 /// discipline to the rest of the public API.
 @available(*, deprecated)
-final class DeprecatedAliasTests: XCTestCase {
+final class DeprecatedAliasTests: IsolatedTestCase {
     func testLPSpanIsConstructibleAndReadableByAnExternalConsumer() {
         let started = Date()
         let span = LPSpan(name: "checkout", startTime: started, attributes: ["step": "1"])
@@ -66,7 +66,7 @@ final class DeprecatedAliasTests: XCTestCase {
 /// `SheepitPerformanceSummary`); this suite exists so a fourth cannot appear
 /// unnoticed. Like the tests above, it asserts at COMPILE time — the plain
 /// `import SheepitKit` at the top of this file is the whole mechanism.
-final class PublicSurfaceConstructibilityTests: XCTestCase {
+final class PublicSurfaceConstructibilityTests: IsolatedTestCase {
     func testStatusIsConstructibleByAConsumer() {
         let status = SDKStatus(
             initialized: true,
@@ -120,7 +120,7 @@ final class PublicSurfaceConstructibilityTests: XCTestCase {
 /// cross-assignments below are the part that would fail if someone
 /// "restored compatibility" by duplicating a type instead of aliasing it.
 @available(*, deprecated)
-final class GoaTechPrefixAliasTests: XCTestCase {
+final class GoaTechPrefixAliasTests: IsolatedTestCase {
     func testGoaTechNamesTheSameClassAsSheepitClient() {
         XCTAssertTrue(GoaTech.self === SheepitClient.self)
     }

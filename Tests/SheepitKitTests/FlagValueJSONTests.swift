@@ -4,7 +4,7 @@ import XCTest
 /// `FlagValue.from(_:)` used to fall through to `.bool(false)` for any
 /// object or array, so a customer with a `json` flag silently read
 /// `false`. These tests pin the `.json` case end to end.
-final class FlagValueJSONTests: XCTestCase {
+final class FlagValueJSONTests: IsolatedTestCase {
     // MARK: - from(_:)
 
     func testFromObjectProducesJSONCase() {

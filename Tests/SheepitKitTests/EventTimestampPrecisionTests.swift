@@ -18,7 +18,7 @@ import XCTest
 /// second-granularity formatter if the two calls happened to straddle a second boundary,
 /// which would make the regression test itself flaky in exactly the direction that hides
 /// the bug.
-final class EventTimestampPrecisionTests: XCTestCase {
+final class EventTimestampPrecisionTests: IsolatedTestCase {
     func testSameSecondTimestampsAreDistinctAndOrderedByFractionalPrecision() {
         let wholeSecond = Date(timeIntervalSince1970: 1_757_000_000)
         let earlier = SheepitClient.formatEventTimestamp(wholeSecond.addingTimeInterval(0.100))

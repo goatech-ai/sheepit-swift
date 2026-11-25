@@ -1,7 +1,7 @@
 import XCTest
 @testable import SheepitKit
 
-final class EventQueueTests: XCTestCase {
+final class EventQueueTests: IsolatedTestCase {
     func testAddAndDrain() {
         let queue = EventQueue(maxSize: 100)
         let event = makeEvent(name: "test_event")

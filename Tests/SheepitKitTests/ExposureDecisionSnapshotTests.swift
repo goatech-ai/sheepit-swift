@@ -8,8 +8,8 @@ import XCTest
 ///
 /// Isolation mirrors `ExperimentAttributionClientTests`: `SheepitClient` hardcodes its
 /// `UserDefaults` suite, so every key these cases depend on is cleared around each one.
-final class ExposureDecisionSnapshotTests: XCTestCase {
-    private static let suite = "ai.goatech.sdk"
+final class ExposureDecisionSnapshotTests: IsolatedTestCase {
+    private static let suite = StorageIsolation.suiteName
 
     private static func clearStorage() {
         guard let defaults = UserDefaults(suiteName: suite) else { return }

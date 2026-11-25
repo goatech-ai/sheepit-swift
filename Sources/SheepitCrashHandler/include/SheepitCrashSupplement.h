@@ -35,6 +35,7 @@ extern "C" {
 #define SHEEPIT_SUPPLEMENT_HAS_BRK          0x2u  // brk_immediate holds the trapping `brk #imm`
 #define SHEEPIT_SUPPLEMENT_IMAGES_TRUNCATED 0x4u  // image table incomplete (>512 images, or one unreadable): frames kept unchecked
 #define SHEEPIT_SUPPLEMENT_HAS_ANNOTATION   0x8u  // exception_message came from a __crash_info section
+#define SHEEPIT_SUPPLEMENT_MEMORY_SENTINEL  0x10u // written by a build whose context.free_memory_mb is SHEEPIT_FREE_MEMORY_UNSET until sampled: a 0 there is a real reading
 
 typedef struct {
     uint32_t format_version;

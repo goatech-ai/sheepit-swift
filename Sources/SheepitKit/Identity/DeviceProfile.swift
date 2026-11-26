@@ -223,7 +223,7 @@ enum DeviceProfile {
     /// `CFBundleVersion`, bounded like `wireAppVersion(override:)` and for the same reason
     /// (`build_number[64]` in the crash context).
     static func wireBuildNumber() -> String? {
-        buildNumber().map { boundedForAllStreams($0) }
+        hostOverride(buildNumber()).map { boundedForAllStreams($0) }
     }
 
     /// Size of the crash context's `app_version` / `build_number` C arrays, minus the NUL.

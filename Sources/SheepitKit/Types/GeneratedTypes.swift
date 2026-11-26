@@ -113,7 +113,7 @@ struct SDKConfigResponse: Decodable, Sendable {
     }
 }
 
-struct SDKExperimentAssignment: Decodable, Sendable {
+struct SDKExperimentAssignment: Decodable, Sendable, Equatable {
     let variantKey: String
     let payload: [String: AnyCodable]
 

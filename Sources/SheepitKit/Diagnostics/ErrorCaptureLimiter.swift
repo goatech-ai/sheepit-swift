@@ -19,13 +19,16 @@ import Foundation
 /// suppressed count whose signature never recurs (and is never evicted) is never reported — the
 /// limiter does not emit events of its own.
 ///
-/// 🔴 The clock is MONOTONIC (`ProcessInfo.systemUptime`), not the wall clock: a user or NTP
-/// stepping the date back a year used to wedge every window — a brand-new signature stayed
-/// suppressed, silently. `systemUptime` counts AWAKE time only (it pauses while the device
-/// sleeps), so a window spanning a sleep lasts longer in wall time; it never runs backwards. A
-/// negative delta is still treated as "window elapsed", defensively — which also empties the
-/// global cap's window; unreachable with a monotonic source. The closure is injected only so tests
-/// age a window without sleeping.
+/// 🔴 The clock is MONOTONIC and keeps counting while the device sleeps
+/// (`clock_gettime_nsec_np(CLOCK_MONOTONIC)`; on Darwin that is `mach_continuous_time`'s clock plus NTP
+/// slew — `CLOCK_MONOTONIC_RAW` is the unslewed one), not the
+/// wall clock: a user or NTP stepping the date back a year used to wedge every window — a
+/// brand-new signature stayed suppressed, silently. `ProcessInfo.systemUptime`, `mach_absolute_time`
+/// and `CLOCK_UPTIME_RAW` do NOT count sleep (see `man clock_gettime`), so after a night asleep a
+/// window opened before it still read as open, suppressing the first errors of the new session
+/// and holding the global cap's window shut. A negative delta is still treated as "window
+/// elapsed", defensively — which also empties the global cap's window; unreachable with a
+/// monotonic source. The closure is injected only so tests age a window without sleeping.
 ///
 /// Known gap: the counts handed out by `.send` are cleared here, before `track()` runs. If
 /// `track()` then drops the event (the client is destroyed between the two calls, or the event
@@ -67,7 +70,10 @@ final class ErrorCaptureLimiter: @unchecked Sendable {
     /// `globalCap` is overridable only so a test can fill the signature table under a constant
     /// clock; production always uses `ErrorCaptureLimiter.globalCap`.
     init(
-        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        uptime: @escaping @Sendable () -> TimeInterval = {
+            // 0 is the error return and is unreachable for CLOCK_MONOTONIC.
+            TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+        },
         globalCap: Int = ErrorCaptureLimiter.globalCap
     ) {
         self.uptime = uptime
@@ -84,7 +90,7 @@ final class ErrorCaptureLimiter: @unchecked Sendable {
         // Sampled UNDER the lock, deliberately. Sampled before it, two racing callers can enter in
         // the opposite order to their timestamps; the later one then sees a negative delta, which
         // counts as "window elapsed" and empties the global window — measured: 40 sends through a
-        // 30 cap under `concurrentPerform`. The clock is `systemUptime` (or a test closure): a
+        // 30 cap under `concurrentPerform`. The clock is `CLOCK_MONOTONIC` (or a test closure): a
         // system read that cannot call back into the SDK or the host.
         lock.lock()
         defer { lock.unlock() }

@@ -17,6 +17,9 @@ public enum SDKEndpoints {
     public static let crashReport = "/v1/crashes/report"
     public static let perfIngest = "/v1/performance/ingest"
     public static let feedbackSubmit = "/v1/feedback/sdk"
+    public static func deploymentFinish(id: String, deploymentId: String) -> String {
+        "/v1/releases/:id/deployments/:deploymentId/finish".replacingOccurrences(of: ":id", with: pathSegment(id)).replacingOccurrences(of: ":deploymentId", with: pathSegment(deploymentId))
+    }
 
     /// One path segment, percent-encoded: only ASCII letters, digits and `-_~` pass through.
     static func pathSegment(_ value: String) -> String {

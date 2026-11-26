@@ -60,10 +60,18 @@ final class ExposureDecisionGate: @unchecked Sendable {
             let snapshot = context?.eventContext()
             // A signal during the two manager writes must see no attributable receipt.
             if let snapshot { crashReporter?.publishIdentity(snapshot) }
-            let drained = experimentManager.setAssignments(
+            let before = experimentManager.appliedState()
+            let (drained, released) = experimentManager.applyAssignments(
                 assignments, appliedUnder: appliedUnder, origin: origin, assignmentToken: assignmentToken,
                 eventIdentity: snapshot.map { .fetchedUnder($0.userId) })
-            flagManager.setEvaluatedFlags(flags)
+            // 🔴 `flagChanges()` is the only change channel a host has, so a config that leaves the flag
+            // values alone still publishes when it moves an assignment, the applied label, or releases
+            // a held exposure, flag or experiment (`released`; the re-fire happens on the host's next
+            // read, which only a publish prompts). Not in this list: the per-response token value and
+            // etag, so a poll differing only in those is not a change.
+            let movesState = before.assignments != assignments || before.identity != appliedUnder
+                || !drained.isEmpty || released
+            flagManager.setEvaluatedFlags(flags, forceNotify: movesState)
             flagManager.forgetExposures(drained)
             if let snapshot {
                 let receipt = experimentManager.receipt(eventUserId: snapshot.userId).receipt

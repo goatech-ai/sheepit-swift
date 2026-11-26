@@ -22,7 +22,7 @@ enum SharedSDKStorage {
         StorageKeys.experimentAssignments, StorageKeys.deviceRegistered, StorageKeys.deviceBindAttempted,
         StorageKeys.deviceRegisteredAppVersion, StorageKeys.deviceRegistrationBackoff,
         StorageKeys.legacyDeviceRegistrationBackoffUntil, StorageKeys.legacyDeviceRegistrationBackoffSDKVersion,
-        StorageKeys.installedAppVersion,
+        StorageKeys.installedAppVersion, StorageKeys.installedAppBuild,
     ]
 
     /// Also every `key:<hash>` slot (`StorageScope`): each config a suite uses writes its own.

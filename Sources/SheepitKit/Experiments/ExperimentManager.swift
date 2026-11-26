@@ -95,6 +95,19 @@ final class ExperimentManager: @unchecked Sendable {
         assignmentToken: Any? = nil,
         eventIdentity: ConfigIdentity? = nil
     ) -> Set<String> {
+        applyAssignments(assignments, appliedUnder: appliedUnder, origin: origin,
+                         assignmentToken: assignmentToken, eventIdentity: eventIdentity).drainedFlags
+    }
+
+    /// `setAssignments`, also reporting whether any held exposure was released, experiment or flag:
+    /// `released` is what the caller publishes on, since the experiment half returns no keys.
+    func applyAssignments(
+        _ assignments: [String: SDKExperimentAssignment],
+        appliedUnder: ConfigIdentity,
+        origin: ConfigApplyOrigin = .server(fetch: .max),
+        assignmentToken: Any? = nil,
+        eventIdentity: ConfigIdentity? = nil
+    ) -> (drainedFlags: Set<String>, released: Bool) {
         lock.lock()
         let wasSwitching = identitySwitch != .none
         let previousIdentity = appliedIdentity
@@ -112,6 +125,7 @@ final class ExperimentManager: @unchecked Sendable {
         let switchEnded = wasSwitching && identitySwitch == .none
         let labelMoved = appliedUnder != previousIdentity && appliedUnder != .unknown && identitySwitch == .none
         var drainedFlags: Set<String> = []
+        var released = false
         let currentIdentity = eventIdentity ?? appliedUnder
         // A token IS required (`testNullReceiptDoesNotReleaseAReadWhileAUsableLaterReceiptDoes`): a
         // re-sent exposure with no receipt claims nothing, so releasing on a null receipt would
@@ -119,6 +133,7 @@ final class ExperimentManager: @unchecked Sendable {
         let receiptUsable = normalizedToken != nil && identitySwitch == .none
             && currentIdentity != .unknown && appliedUnder == currentIdentity
         if receiptUsable && (switchEnded || labelMoved || receiptRecovered) {
+            released = !exposedWhileMarked.isEmpty || !flagsExposedWhileMarked.isEmpty
             for key in exposedWhileMarked { exposed[key] = nil }
             exposedWhileMarked.removeAll()
             drainedFlags = flagsExposedWhileMarked
@@ -129,7 +144,15 @@ final class ExperimentManager: @unchecked Sendable {
         exposed = exposed.filter { assignments[$0.key] != nil }
         lock.unlock()
         notifyVariants()
-        return drainedFlags
+        return (drainedFlags, released)
+    }
+
+    /// What is applied now, read before a config is applied so the caller can tell whether the
+    /// next one moves it (`ExposureDecisionGate.apply`).
+    func appliedState() -> (assignments: [String: SDKExperimentAssignment], identity: ConfigIdentity) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (assignments, appliedIdentity)
     }
 
     /// A receipt belongs to the previous device row; retain decisions but invalidate captured aliases.

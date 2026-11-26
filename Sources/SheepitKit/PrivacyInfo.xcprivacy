@@ -175,9 +175,10 @@
 
 		<!-- Performance/StartupTracker.swift: ProcessInfo.systemUptime,
 		     used to time cold/warm start within the app.
-		     Diagnostics/ErrorCaptureLimiter.swift: ProcessInfo.systemUptime,
-		     used as the monotonic clock for captureError's in-app rate-limit
-		     windows. Same declared reason: elapsed time inside the app, never
+		     Diagnostics/ErrorCaptureLimiter.swift and Config/ConfigSync.swift:
+		     clock_gettime_nsec_np(CLOCK_MONOTONIC), the monotonic clock for
+		     captureError's rate-limit windows and the foreground refresh
+		     throttle. Same declared reason: elapsed time inside the app, never
 		     sent off the device. -->
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>

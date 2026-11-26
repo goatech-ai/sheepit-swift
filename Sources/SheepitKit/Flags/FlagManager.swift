@@ -52,8 +52,14 @@ final class FlagManager: @unchecked Sendable {
     }
 
     /// Apply the latest evaluated flag values from `/v1/config`.
-    func setEvaluatedFlags(_ flags: [String: AnyCodable]) {
+    ///
+    /// 🔴 Publishes on `flagChanges()` only when the values differ from the ones applied, or when
+    /// `forceNotify` says something else the host observes moved. `/v1/config` answers a full 200
+    /// on every poll (no-store, no 304 in assignment-token mode), so an unconditional publish woke
+    /// every host observer once per poll with nothing to show.
+    func setEvaluatedFlags(_ flags: [String: AnyCodable], forceNotify: Bool = false) {
         lock.lock()
+        let valuesChanged = self.flagValues != flags
         self.flagValues = flags
         // 🔴 Do NOT clear the dedup here. This used to, from when config was fetched
         // once per session; with polling every apply re-fired `$flag_exposure` for
@@ -72,7 +78,7 @@ final class FlagManager: @unchecked Sendable {
             }
         }
         lock.unlock()
-        notifyChange()
+        if valuesChanged || forceNotify { notifyChange() }
     }
 
     func setOverridesAllowed(_ enabled: Bool) {

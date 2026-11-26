@@ -11,6 +11,25 @@ import XCTest
 /// tests below exercise the real wiring and are guarded with `XCTSkipIf` for the same
 /// reason.
 final class AppLifecycleEventDeciderTests: IsolatedTestCase {
+    func testBuildMarkerIsBoundToItsVersion() {
+        let marker = AppLifecycleEventDecider.buildMarker(version: "2.0", build: "41")
+        XCTAssertEqual(AppLifecycleEventDecider.storedBuild(marker: marker, forVersion: "2.0"), "41")
+        XCTAssertNil(AppLifecycleEventDecider.storedBuild(marker: marker, forVersion: "2.1"), "another version = legacy")
+        XCTAssertNil(AppLifecycleEventDecider.storedBuild(marker: "41", forVersion: "2.0"), "bare pre-binding value = legacy")
+        XCTAssertNil(AppLifecycleEventDecider.storedBuild(marker: nil, forVersion: "2.0"))
+        XCTAssertNil(
+            AppLifecycleEventDecider.storedBuild(
+                marker: AppLifecycleEventDecider.buildMarker(version: "2.0", build: ""), forVersion: "2.0"
+            ),
+            "an empty build is unknown, never a stored build"
+        )
+    }
+
+    func testEmptyBundleBuildIsUnknown() {
+        XCTAssertNil(DeviceProfile.hostOverride(""))
+        XCTAssertEqual(DeviceProfile.hostOverride("7"), "7")
+    }
+
     func testAFreshInstallEmitsInstall() {
         XCTAssertEqual(
             AppLifecycleEventDecider.decide(storedVersion: nil, currentVersion: "1.0", didMintDeviceId: true),
@@ -33,7 +52,73 @@ final class AppLifecycleEventDeciderTests: IsolatedTestCase {
     func testAVersionChangeEmitsUpdate() {
         XCTAssertEqual(
             AppLifecycleEventDecider.decide(storedVersion: "1.0", currentVersion: "1.1", didMintDeviceId: false),
-            .update(previousVersion: "1.0", currentVersion: "1.1")
+            .update(
+                previousVersion: "1.0", currentVersion: "1.1",
+                previousBuild: nil, currentBuild: nil, trigger: "version"
+            )
+        )
+    }
+
+    private func decide(
+        _ sv: String?, _ cv: String, sb: String?, cb: String?
+    ) -> AppLifecycleEvent {
+        AppLifecycleEventDecider.decide(
+            storedVersion: sv, currentVersion: cv, storedBuild: sb, currentBuild: cb, didMintDeviceId: false
+        )
+    }
+
+    /// The pilot bug: builds 5, 7, 8, 9 of one version reached existing testers and emitted nothing.
+    func testABuildOnlyChangeEmitsUpdate() {
+        XCTAssertEqual(
+            decide("4.5.0", "4.5.0", sb: "5", cb: "7"),
+            .update(
+                previousVersion: "4.5.0", currentVersion: "4.5.0",
+                previousBuild: "5", currentBuild: "7", trigger: "build"
+            )
+        )
+    }
+
+    func testSameVersionAndBuildEmitsNothing() {
+        XCTAssertEqual(decide("4.5.0", "4.5.0", sb: "7", cb: "7"), .none)
+    }
+
+    /// A legacy marker (version only) on the same version must not fire a false update on the
+    /// first launch after the SDK upgrade; the emitter backfills the build silently.
+    func testLegacyMarkerOnTheSameVersionEmitsNothing() {
+        XCTAssertEqual(decide("4.5.0", "4.5.0", sb: nil, cb: "7"), .none)
+    }
+
+    func testLegacyMarkerOnADifferentVersionStillEmitsUpdateWithoutPreviousBuild() {
+        XCTAssertEqual(
+            decide("4.4.0", "4.5.0", sb: nil, cb: "7"),
+            .update(
+                previousVersion: "4.4.0", currentVersion: "4.5.0",
+                previousBuild: nil, currentBuild: "7", trigger: "version"
+            )
+        )
+    }
+
+    func testVersionAndBuildBothChangingReportsVersionTrigger() {
+        XCTAssertEqual(
+            decide("4.4.0", "4.5.0", sb: "3", cb: "7"),
+            .update(
+                previousVersion: "4.4.0", currentVersion: "4.5.0",
+                previousBuild: "3", currentBuild: "7", trigger: "version"
+            )
+        )
+    }
+
+    func testAnUnresolvableCurrentBuildNeverTriggersAnUpdate() {
+        XCTAssertEqual(decide("4.5.0", "4.5.0", sb: "7", cb: nil), .none)
+        XCTAssertEqual(decide("4.5.0", "4.5.0", sb: nil, cb: nil), .none)
+    }
+
+    func testAFreshInstallStillEmitsInstallWithBuilds() {
+        XCTAssertEqual(
+            AppLifecycleEventDecider.decide(
+                storedVersion: nil, currentVersion: "1.0", storedBuild: nil, currentBuild: "1", didMintDeviceId: true
+            ),
+            .install
         )
     }
 
@@ -333,6 +418,116 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
             defaults.string(forKey: StorageKeys.installedAppVersion), hostProvidedVersion,
             "the marker must be written under the host-provided version so the NEXT " +
             "launch's diff is against the same source"
+        )
+    }
+
+    /// Legacy marker (version, no build key) on the current version: the build key is written and
+    /// nothing is tracked. Fails on the old code, which never wrote the build key.
+    func testLegacyMarkerMigratesTheBuildKeyWithoutAnEvent() throws {
+        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
+            throw XCTSkip("no CFBundleVersion in this XCTest host")
+        }
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
+        let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
+        let originalBuild = defaults.string(forKey: StorageKeys.installedAppBuild)
+        defer {
+            if let originalDeviceId { defaults.set(originalDeviceId, forKey: StorageKeys.deviceId) }
+            else { SharedSDKStorage.remove(StorageKeys.deviceId, from: defaults) }
+            if let originalVersion { defaults.set(originalVersion, forKey: StorageKeys.installedAppVersion) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppVersion) }
+            if let originalBuild { defaults.set(originalBuild, forKey: StorageKeys.installedAppBuild) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppBuild) }
+        }
+        defaults.set(UUID().uuidString, forKey: StorageKeys.deviceId)
+        defaults.set("9.9.9", forKey: StorageKeys.installedAppVersion)
+        defaults.removeObject(forKey: StorageKeys.installedAppBuild)
+
+        let recorder = EventLifecycleRecorder()
+        let client = makeClient(recorder, appVersion: "9.9.9")
+        defer { client.destroy() }
+
+        XCTAssertEqual(recorder.count(of: "$app_update"), 0)
+        XCTAssertEqual(recorder.count(of: "$app_install"), 0)
+        XCTAssertEqual(
+            defaults.string(forKey: StorageKeys.installedAppBuild),
+            AppLifecycleEventDecider.buildMarker(version: "9.9.9", build: currentBuild)
+        )
+    }
+
+    /// Same version, different stored build: `$app_update` with the build properties and
+    /// `trigger: "build"`, and the build marker advances.
+    func testABuildOnlyChangeEmitsAppUpdateEndToEnd() throws {
+        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
+            throw XCTSkip("no CFBundleVersion in this XCTest host")
+        }
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
+        let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
+        let originalBuild = defaults.string(forKey: StorageKeys.installedAppBuild)
+        defer {
+            if let originalDeviceId { defaults.set(originalDeviceId, forKey: StorageKeys.deviceId) }
+            else { SharedSDKStorage.remove(StorageKeys.deviceId, from: defaults) }
+            if let originalVersion { defaults.set(originalVersion, forKey: StorageKeys.installedAppVersion) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppVersion) }
+            if let originalBuild { defaults.set(originalBuild, forKey: StorageKeys.installedAppBuild) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppBuild) }
+        }
+        defaults.set(UUID().uuidString, forKey: StorageKeys.deviceId)
+        defaults.set("9.9.9", forKey: StorageKeys.installedAppVersion)
+        defaults.set(
+            AppLifecycleEventDecider.buildMarker(version: "9.9.9", build: "\(currentBuild)-previous"),
+            forKey: StorageKeys.installedAppBuild
+        )
+
+        let recorder = EventLifecycleRecorder()
+        let client = makeClient(recorder, appVersion: "9.9.9")
+        defer { client.destroy() }
+
+        XCTAssertEqual(recorder.count(of: "$app_update"), 1)
+        XCTAssertEqual(recorder.stringProperty("trigger", on: "$app_update"), "build")
+        XCTAssertEqual(recorder.stringProperty("previous_build", on: "$app_update"), "\(currentBuild)-previous")
+        XCTAssertEqual(recorder.stringProperty("current_build", on: "$app_update"), currentBuild)
+        XCTAssertEqual(recorder.stringProperty("current_version", on: "$app_update"), "9.9.9")
+        XCTAssertEqual(
+            defaults.string(forKey: StorageKeys.installedAppBuild),
+            AppLifecycleEventDecider.buildMarker(version: "9.9.9", build: currentBuild)
+        )
+    }
+
+    /// Downgrade then re-upgrade: an older SDK rewrote only the version key, so the stored build
+    /// is bound to a different version. No event; the marker is rebound to the running version.
+    func testBuildMarkerFromAnotherVersionIsSilentlyMigrated() throws {
+        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
+            throw XCTSkip("no CFBundleVersion in this XCTest host")
+        }
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
+        let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
+        let originalBuild = defaults.string(forKey: StorageKeys.installedAppBuild)
+        defer {
+            if let originalDeviceId { defaults.set(originalDeviceId, forKey: StorageKeys.deviceId) }
+            else { SharedSDKStorage.remove(StorageKeys.deviceId, from: defaults) }
+            if let originalVersion { defaults.set(originalVersion, forKey: StorageKeys.installedAppVersion) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppVersion) }
+            if let originalBuild { defaults.set(originalBuild, forKey: StorageKeys.installedAppBuild) }
+            else { defaults.removeObject(forKey: StorageKeys.installedAppBuild) }
+        }
+        defaults.set(UUID().uuidString, forKey: StorageKeys.deviceId)
+        defaults.set("9.9.9", forKey: StorageKeys.installedAppVersion)
+        defaults.set(
+            AppLifecycleEventDecider.buildMarker(version: "1.0.0", build: "\(currentBuild)-stale"),
+            forKey: StorageKeys.installedAppBuild
+        )
+
+        let recorder = EventLifecycleRecorder()
+        let client = makeClient(recorder, appVersion: "9.9.9")
+        defer { client.destroy() }
+
+        XCTAssertEqual(recorder.count(of: "$app_update"), 0)
+        XCTAssertEqual(
+            defaults.string(forKey: StorageKeys.installedAppBuild),
+            AppLifecycleEventDecider.buildMarker(version: "9.9.9", build: currentBuild)
         )
     }
 

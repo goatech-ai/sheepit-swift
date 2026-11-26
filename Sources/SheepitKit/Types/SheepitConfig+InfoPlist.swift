@@ -49,6 +49,9 @@ extension SheepitConfig {
         var warnings: [String] = []
         let environment = InfoPlistReader.environment(in: info, issues: &issues, warnings: &warnings)
         self.init(apiKey: apiKey, environment: environment, apiUrl: apiUrl)
+        var logWarnings: [String] = []
+        self.logLevel = InfoPlistReader.logLevel(in: info, warnings: &logWarnings)
+        self.infoPlistLogLevelWarnings = logWarnings
         self.infoPlistIssues = issues
         self.infoPlistWarnings = warnings
         // A near-miss key leaves `apiUrl` empty, so `activeInfoPlistNotice` stays nil for it.
@@ -104,11 +107,12 @@ extension SheepitConfig {
             + "API at \(host). If you self-host, add \(InfoPlistReader.apiURLKey) with your host."
     }
 
-    /// Warnings a started client logs and emits. The only one today is a `SheepitEnvironment`
-    /// spelling variant, which fell back to `"production"`; a host that set `environment` itself
-    /// has resolved it.
+    /// Warnings a started client logs and emits. A `SheepitEnvironment` spelling variant fell back
+    /// to `"production"`, so it only applies while `environment` is still that (a host that set
+    /// `environment` itself has resolved it). `SheepitLogLevel` problems apply in every
+    /// environment.
     var activeInfoPlistWarnings: [String] {
-        environment == "production" ? infoPlistWarnings : []
+        (environment == "production" ? infoPlistWarnings : []) + infoPlistLogLevelWarnings
     }
 
     /// The Info.plist reason repeated for the unredacted console, or `nil` when `inertReason`
@@ -136,6 +140,27 @@ enum InfoPlistReader {
     static let apiKeyKey = "SheepitAPIKey"
     static let apiURLKey = "SheepitAPIURL"
     static let environmentKey = "SheepitEnvironment"
+    static let logLevelKey = "SheepitLogLevel"
+
+    /// `off|error|warning|info|debug` (`none` is an alias of `off`), case-insensitive. Absent →
+    /// `nil` (unset). A value that cannot be read, or a near-miss key name, only warns and keeps
+    /// unset: a logging knob must never brick the client.
+    static func logLevel(in info: [String: Any], warnings: inout [String]) -> SheepitLogLevel? {
+        let names = SheepitLogLevel.allCases.map(\.name).joined(separator: ", ")
+        switch lookup(logLevelKey, in: info) {
+        case .absent:
+            return nil
+        case .misspelled(let reason), .unusable(let reason):
+            warnings.append("\(reason) Using the default level.")
+            return nil
+        case .value(let value):
+            guard let level = SheepitLogLevel(name: value) else {
+                warnings.append("Info.plist \(logLevelKey) is not one of \(names). Using the default level.")
+                return nil
+            }
+            return level
+        }
+    }
 
     /// Diagnostic code of the notice a started client emits when `SheepitAPIURL` was absent.
     static let hostedDefaultCode = "config.hosted_default_api_url"

@@ -5,8 +5,13 @@ import Foundation
 enum AppLifecycleEvent: Equatable {
     /// The very first launch of a genuinely fresh install.
     case install
-    /// The stored app-version marker differs from the version running now.
-    case update(previousVersion: String, currentVersion: String)
+    /// The stored version or build marker differs from the one running now. `trigger` says
+    /// which (`"version"` wins when both moved); build fields are nil when unknown.
+    case update(
+        previousVersion: String, currentVersion: String,
+        previousBuild: String?, currentBuild: String?,
+        trigger: String
+    )
     /// Nothing to announce — an existing install's ordinary launch, or a version-marker
     /// backfill with nothing yet to diff against.
     case none
@@ -29,9 +34,32 @@ enum AppLifecycleEvent: Equatable {
 /// BEFORE that write: true only when THIS launch minted a fresh device id from empty
 /// storage — i.e., a device nobody has ever seen before.
 enum AppLifecycleEventDecider {
+    /// Separates the version from the build inside the stored build marker.
+    private static let markerSeparator: Character = "\u{1F}"
+
+    /// The value stored under `StorageKeys.installedAppBuild`: the build bound to the version it
+    /// was recorded for. An older SDK on a downgrade rewrites only the version key, so a bare
+    /// build could outlive its version and fire one spurious `trigger=build` after the
+    /// re-upgrade. Empty builds are unknown and never stored.
+    static func buildMarker(version: String, build: String) -> String {
+        "\(version)\(markerSeparator)\(build)"
+    }
+
+    /// The build recorded for `version`, or nil when the marker is absent, empty, a bare
+    /// pre-binding value, or was recorded for a different version (all read as "legacy": the
+    /// emitter backfills silently).
+    static func storedBuild(marker: String?, forVersion version: String) -> String? {
+        guard let marker, let index = marker.firstIndex(of: markerSeparator) else { return nil }
+        let build = marker[marker.index(after: index)...]
+        guard marker[..<index] == version, !build.isEmpty else { return nil }
+        return String(build)
+    }
+
     static func decide(
         storedVersion: String?,
         currentVersion: String,
+        storedBuild: String? = nil,
+        currentBuild: String? = nil,
         didMintDeviceId: Bool
     ) -> AppLifecycleEvent {
         guard let storedVersion else {
@@ -42,7 +70,20 @@ enum AppLifecycleEventDecider {
             // rather than reporting a fake install the day it upgrades.
             return didMintDeviceId ? .install : .none
         }
-        guard storedVersion != currentVersion else { return .none }
-        return .update(previousVersion: storedVersion, currentVersion: currentVersion)
+        if storedVersion != currentVersion {
+            return .update(
+                previousVersion: storedVersion, currentVersion: currentVersion,
+                previousBuild: storedBuild, currentBuild: currentBuild, trigger: "version"
+            )
+        }
+        // Same version. A build-only change is an update (TestFlight / ad-hoc builds of one
+        // marketing version). No stored build = legacy marker (written before builds were
+        // tracked): the emitter backfills it silently. No current build = unresolvable: never
+        // an update on its own.
+        guard let storedBuild, let currentBuild, storedBuild != currentBuild else { return .none }
+        return .update(
+            previousVersion: storedVersion, currentVersion: currentVersion,
+            previousBuild: storedBuild, currentBuild: currentBuild, trigger: "build"
+        )
     }
 }

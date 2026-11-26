@@ -94,12 +94,30 @@ final class ErrorCaptureLimiterTests: IsolatedTestCase {
 
     // MARK: - Round 2
 
-    /// The default clock is `systemUptime`, which a wall-clock change cannot move. Compared
-    /// against the source itself: a wall clock (`Date()`, ~1.7e9 s since 1970) cannot pass this.
-    func testTheDefaultClockIsSystemUptime() {
+    /// The default clock tracks `CLOCK_MONOTONIC`, which keeps counting while the device sleeps;
+    /// `systemUptime` stops. This guards a revert to `systemUptime` ONLY on a host that has slept
+    /// (or carries NTP slew), where the two differ; on a never-slept host both read alike and this
+    /// passes either way. The machine-independent guard is the Kotlin `simulateDeepSleep` test.
+    /// A wall clock (`Date()`, ~1.7e9 s) cannot pass it either.
+    func testTheDefaultClockIsTheMonotonicClockThatCountsSleep() {
         let limiter = ErrorCaptureLimiter()
-        let expected = ProcessInfo.processInfo.systemUptime
-        XCTAssertEqual(limiter.uptimeForTesting, expected, accuracy: 1)
+        let expected = TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+        XCTAssertEqual(limiter.uptimeForTesting, expected, accuracy: 0.25)
+    }
+
+    /// A device that sleeps while a window is open: the clock jumps by the whole sleep. The
+    /// per-signature window and the global cap both read as elapsed afterwards, so the first
+    /// errors of the new session are sent instead of being swallowed by a pre-sleep window.
+    func testASleepLongerThanTheWindowReopensBothTheSignatureWindowAndTheGlobalCap() {
+        let (limiter, clock) = makeLimiter()
+        for index in 0..<ErrorCaptureLimiter.globalCap { _ = limiter.admit(signature: "s\(index)") }
+        XCTAssertEqual(limiter.admit(signature: "s0"), .suppress(notify: true), "precondition: inside the window")
+        XCTAssertEqual(limiter.admit(signature: "fresh"), .suppress(notify: false), "precondition: cap reached")
+
+        advance(clock, by: 8 * 3_600) // eight hours asleep: a sleep-counting clock advances
+
+        XCTAssertEqual(limiter.admit(signature: "s0"), .send(suppressedCount: 1, droppedCount: 1))
+        XCTAssertEqual(limiter.admit(signature: "fresh"), .send(suppressedCount: 0, droppedCount: 0))
     }
 
     /// A clock that steps backwards used to wedge every window: a brand-new signature stayed

@@ -772,7 +772,7 @@ public final class SheepitClient: @unchecked Sendable {
         self.requestTelemetryLimiter = errorCaptureUptime.map { ErrorCaptureLimiter(uptime: $0) } ?? ErrorCaptureLimiter()
         let requestPolicy = RequestTelemetryPolicy(hosts: config.requestTelemetryHosts, apiUrl: config.apiUrl)
         self.requestTelemetryPolicy = requestPolicy
-        self.log = Logger(debug: config.debug)
+        self.log = Logger(level: .effective(logLevel: config.logLevel, debug: config.debug))
         let bus = DiagnosticBus(bufferSize: config.diagnosticBufferSize)
         if let onDiagnostic = config.onDiagnostic {
             bus.subscribe(onDiagnostic)
@@ -1474,8 +1474,9 @@ public final class SheepitClient: @unchecked Sendable {
         return flagManager.knownFlagKeys()
     }
 
-    /// A stream of flag-change notifications: fires on config apply
-    /// (a `/v1/config` refresh), override set, and override clear.
+    /// A stream of flag-change notifications: fires when a `/v1/config` refresh changes a flag
+    /// value or experiment assignment (or the applied user, or releases a held exposure), and on
+    /// override set and clear. A refresh that returns the same values does not fire.
     /// Multi-subscriber — call this once per observer; each call
     /// registers an independent stream. No Combine/Observation surface
     /// exists in the SDK, so a SwiftUI dev-menu screen should iterate
@@ -3070,20 +3071,43 @@ public final class SheepitClient: @unchecked Sendable {
         guard let currentVersion = DeviceProfile.wireAppVersion(override: config.appVersion) else { return }
         let storedVersion = DeviceProfile.hostOverride(storage.string(forKey: StorageKeys.installedAppVersion))
             .map { DeviceProfile.boundedForAllStreams($0) }
+        // Build resolves exactly as `app.build` does on every other stream.
+        let currentBuild = DeviceProfile.wireBuildNumber()
+        let storedBuild = storedVersion.flatMap {
+            AppLifecycleEventDecider.storedBuild(
+                marker: storage.string(forKey: StorageKeys.installedAppBuild), forVersion: $0
+            )
+        }
         let decision = AppLifecycleEventDecider.decide(
             storedVersion: storedVersion,
             currentVersion: currentVersion,
+            storedBuild: storedBuild,
+            currentBuild: currentBuild,
             didMintDeviceId: context.didMintDeviceId
         )
         storage.set(currentVersion, forKey: StorageKeys.installedAppVersion)
+        if let currentBuild {
+            storage.set(
+                AppLifecycleEventDecider.buildMarker(version: currentVersion, build: currentBuild),
+                forKey: StorageKeys.installedAppBuild
+            )
+        } else if storedVersion != currentVersion {
+            // A stale build belongs to the previous version; remove it, or a later-resolved
+            // build would be diffed against it.
+            storage.removeObject(forKey: StorageKeys.installedAppBuild)
+        }
         switch decision {
         case .install:
             track("$app_install")
-        case .update(let previousVersion, let currentVersion):
-            track("$app_update", properties: [
+        case .update(let previousVersion, let currentVersion, let previousBuild, let currentBuild, let trigger):
+            var props: [String: Any] = [
                 "previous_version": previousVersion,
                 "current_version": currentVersion,
-            ])
+                "trigger": trigger,
+            ]
+            if let previousBuild { props["previous_build"] = previousBuild }
+            if let currentBuild { props["current_build"] = currentBuild }
+            track("$app_update", properties: props)
         case .none:
             break
         }

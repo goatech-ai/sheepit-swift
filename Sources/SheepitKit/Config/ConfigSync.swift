@@ -74,6 +74,27 @@ actor ConfigSync {
     /// `ConfigSync` built on its own: no check.
     private let currentDeviceId: (@Sendable () -> String)?
     private var etag: String?
+    /// What the body on disk says, as the host observes it: flag values and assignments, under the
+    /// label and device they were written for. Deliberately NOT the per-response assignment token,
+    /// the compat `etag` or `config_version`: they move on every 200 and change nothing the host sees.
+    /// Memory only, so the first 200 of every launch writes. See the persist branch of `fetchConfig`.
+    private struct AppliedFingerprint: Equatable {
+        let flags: [String: AnyCodable]
+        let experiments: [String: SDKExperimentAssignment]
+        let identity: ConfigIdentity
+        let deviceId: String
+        let resolved: Bool
+        /// Whether the response carried a usable receipt, not which one. A null or malformed
+        /// receipt (the server's "no attribution": key_unavailable, scope_missing) over a stored
+        /// valid one must reach the disk, or an offline launch would attribute events to a receipt
+        /// the server has since withheld.
+        let hasReceipt: Bool
+        /// `unconditionalToken` the fetch started under: it moves whenever a refetch is owed (a
+        /// replaced or re-registered device row), so the first body after one is always written,
+        /// token included.
+        let refetchEpoch: UInt64
+    }
+    private var persistedFingerprint: AppliedFingerprint?
     /// The `resetGate` token `etag` was stored under. An ETag from before a `reset()` is never
     /// sent: it validates the logged-out user's body.
     private var etagResetToken: UInt64 = 0
@@ -201,10 +222,12 @@ actor ConfigSync {
         resetGate: ConfigResetGate = ConfigResetGate(),
         limits: CachedConfigLimits = .default,
         now: @escaping @Sendable () -> Date = { Date() },
-        // CLOCK_MONOTONIC on Darwin keeps counting while the device sleeps (mach_continuous_time).
+        // CLOCK_MONOTONIC on Darwin keeps counting while the device sleeps (it is mach_continuous_time's
+        // clock plus NTP slew; CLOCK_MONOTONIC_RAW is the unslewed one).
         // `systemUptime` does not: lock the phone for hours and the 30 s window could still read
         // as open on unlock, skipping the foreground refresh that flag-gated screens depend on.
         uptime: @escaping @Sendable () -> TimeInterval = {
+            // 0 is the error return and is unreachable for CLOCK_MONOTONIC.
             TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
         },
         freshness: ConfigFreshnessRecorder = ConfigFreshnessRecorder(),
@@ -495,6 +518,9 @@ actor ConfigSync {
             // process killed between the writes leaves a body with no label (unknown), never a body
             // with another fetch's label.
             var deviceLeft = false
+            let previousFingerprint = persistedFingerprint
+            var newFingerprint: AppliedFingerprint?
+            var cacheUnchanged = false
             let applied = resetGate.ifNotReset(since: resetTokenAtStart) {
                 // 🔴 Fetched for a device the client has since left (a C5 or identify-404
                 // replacement swapped in a fresh id; the swap does not move the reset gate):
@@ -548,20 +574,49 @@ actor ConfigSync {
                         data: ["bytes": AnyCodable(data.count), "limit": AnyCodable(SDKDefaults.configCacheMaxBytes)]
                     )
                 } else if persist {
-                    storage.removeObject(forKey: StorageKeys.sdkConfigFetchedUnder)
-                    storage.removeObject(forKey: StorageKeys.sdkConfigResolvedFor)
-                    storage.set(receiptSafeData, forKey: StorageKeys.sdkConfig)
-                    storage.set(String(fetchedAt.timeIntervalSince1970), forKey: StorageKeys.sdkConfigCachedAt)
-                    if let label = try? JSONEncoder().encode(ServerHeldUser(identity)) {
-                        storage.set(label, forKey: StorageKeys.sdkConfigFetchedUnder)
+                    let fingerprint = AppliedFingerprint(
+                        flags: sdkConfig.flags, experiments: sdkConfig.experiments, identity: identity,
+                        deviceId: deviceId, resolved: resolution == .resolved,
+                        hasReceipt: AssignmentReceipt.validToken(sdkConfig.rawAssignmentToken?.value) != nil,
+                        refetchEpoch: unconditionalTokenAtStart)
+                    newFingerprint = fingerprint
+                    // 🔴 Equal on everything in `AppliedFingerprint`, and the body and label still on
+                    // disk (a reset, a drop or a device swap removed them): the rewrite would change
+                    // only the per-response token value, the compat etag and `config_version`, which
+                    // hit the disk on every poll because the server answers a full 200 each time.
+                    // Only the freshness stamp moves, as a 304 would (`confirmCachedBody`). The token
+                    // left on disk is the previous response's, not this one's; the live token is
+                    // still taken from memory (`onConfig` below).
+                    //
+                    // Skipping relies on an invariant server-side: assignment tokens never expire and
+                    // assignment sets are keyed by content hash
+                    // (`apps/api/src/lib/assignment-tokens/repository.ts`, reuse by content), so the
+                    // older token left on disk still resolves to the same set. If tokens ever gain an
+                    // expiry, this skip must be bounded (a maximum age since the last body write).
+                    let storedLabel = storage.data(forKey: StorageKeys.sdkConfigFetchedUnder)
+                        .flatMap { try? JSONDecoder().decode(ServerHeldUser.self, from: $0) }
+                    if previousFingerprint == fingerprint,
+                       storage.data(forKey: StorageKeys.sdkConfig) != nil,
+                       storedLabel?.configIdentity == identity {
+                        cacheUnchanged = true
+                        storage.set(String(fetchedAt.timeIntervalSince1970), forKey: StorageKeys.sdkConfigCachedAt)
+                    } else {
+                        storage.removeObject(forKey: StorageKeys.sdkConfigFetchedUnder)
+                        storage.removeObject(forKey: StorageKeys.sdkConfigResolvedFor)
+                        storage.set(receiptSafeData, forKey: StorageKeys.sdkConfig)
+                        storage.set(String(fetchedAt.timeIntervalSince1970), forKey: StorageKeys.sdkConfigCachedAt)
+                        if let label = try? JSONEncoder().encode(ServerHeldUser(identity)) {
+                            storage.set(label, forKey: StorageKeys.sdkConfigFetchedUnder)
+                        }
+                        // Last, like the label: a kill between the writes leaves a body with no stamp
+                        // (not resolved), never another body's.
+                        if resolution == .resolved { storage.set(deviceId, forKey: StorageKeys.sdkConfigResolvedFor) }
                     }
-                    // Last, like the label: a kill between the writes leaves a body with no stamp
-                    // (not resolved), never another body's.
-                    if resolution == .resolved { storage.set(deviceId, forKey: StorageKeys.sdkConfigResolvedFor) }
                 }
                 onConfig(sdkConfig, identity, .server(fetch: fetchNumber))
                 freshness.record(.server, fetchedAt: fetchedAt)
             }
+            persistedFingerprint = applied && !deviceLeft ? newFingerprint : nil
             guard applied, !deviceLeft else {
                 log.debug(deviceLeft
                     ? "Config response discarded — fetched for a device the client has since replaced"
@@ -589,6 +644,20 @@ actor ConfigSync {
             resolvedFromCache = false
 
             log.debug("Config updated (v\(sdkConfig.configVersion))")
+            // One local diagnostic per applied 200 that went through the cache branch, never a network
+            // event: a poll answers a full body every interval, so an event per poll would recreate
+            // the noise this branch removes. A host sees a recurrence as `applied_changed` on every
+            // poll in `diagnostics`. A persist-held body emits nothing here, and an oversize one
+            // emits `config.cache_too_large` instead: neither has a fingerprint to compare.
+            if newFingerprint != nil {
+                diagnostics?.emit(
+                    .debug, .config,
+                    code: cacheUnchanged ? "config.applied_unchanged" : "config.applied_changed",
+                    message: cacheUnchanged
+                        ? "Config v\(sdkConfig.configVersion) matches the applied values; the cache body was not rewritten"
+                        : "Config v\(sdkConfig.configVersion) differs from the applied values; cache written",
+                    data: ["config_version": AnyCodable(sdkConfig.configVersion)])
+            }
             diagnoseAssignmentReceipt(sdkConfig.rawAssignmentToken)
 
         } catch {

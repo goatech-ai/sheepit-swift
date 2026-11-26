@@ -65,7 +65,15 @@ public struct SheepitConfig: Sendable {
     /// affect device registration, which sends one request per attempt under its own policy
     /// (`Docs/Technical/SDK_DEVICE_REGISTRATION_CONTRACT.md` § 3).
     public var retryAttempts: Int
+    /// Raises the default log level to `.debug` when `logLevel` is unset, and enables flag
+    /// overrides when `allowFlagOverrides` is unset. An explicit `logLevel` wins.
     public var debug: Bool
+
+    /// How much the SDK writes to the unified log (os_log subsystem `ai.sheepit.sdk`). `nil`
+    /// (unset, the default) runs at `.debug` when `debug` is `true` and `.warning` otherwise. A
+    /// level set here, or by Info.plist `SheepitLogLevel`, always wins over `debug`: `.off` with
+    /// `debug: true` is silent. `.off` silences everything. Local only, never sent anywhere.
+    public var logLevel: SheepitLogLevel?
     public var onEvent: (@Sendable (String, [String: Any]?) -> Void)?
 
     /// Configuration for performance monitoring.
@@ -134,6 +142,10 @@ public struct SheepitConfig: Sendable {
     /// Non-fatal Info.plist problems a started client logs. See `activeInfoPlistWarnings`.
     var infoPlistWarnings: [String] = []
 
+    /// Non-fatal `SheepitLogLevel` problems. Kept apart from `infoPlistWarnings` because that
+    /// list only surfaces in production, and a logging knob is not environment-specific.
+    var infoPlistLogLevelWarnings: [String] = []
+
     public init(
         apiKey: String,
         environment: String = "production",
@@ -155,7 +167,8 @@ public struct SheepitConfig: Sendable {
         allowFlagOverrides: Bool? = nil,
         requestTelemetryHosts: [String] = [],
         configStaleAfter: TimeInterval = 86_400,
-        configOfflineMaxAge: TimeInterval = .infinity
+        configOfflineMaxAge: TimeInterval = .infinity,
+        logLevel: SheepitLogLevel? = nil
     ) {
         self.apiKey = apiKey
         self.environment = environment
@@ -169,6 +182,7 @@ public struct SheepitConfig: Sendable {
         self.offlineQueueClampRequest = self.maxOfflineQueueSize == maxOfflineQueueSize ? nil : maxOfflineQueueSize
         self.retryAttempts = retryAttempts
         self.debug = debug
+        self.logLevel = logLevel
         self.onEvent = onEvent
         self.performance = performance
         self.crashes = crashes
@@ -457,7 +471,7 @@ enum SDKDefaults {
     /// `publish-sdk-swift.yml` refuses to release on a mismatch. The package
     /// is deliberately on `0.x` while the API settles, and `2.0.0` is reserved
     /// for the first stable release — see the CHANGELOG's "Version policy".
-    static let sdkVersion = "0.12.0"
+    static let sdkVersion = "0.13.0"
     /// Stamped on every ingest batch (`context.sdk.name`) so the dashboard can filter /
     /// triage by which SDK sent a given event. Follows the monorepo directory-name
     /// convention (`sdk-js`, `sdk-server`, `sdk-swift`) and is pinned by
@@ -624,4 +638,10 @@ enum StorageKeys {
     /// only way to tell "have we ever run this bookkeeping before" from "does a device id
     /// exist."
     static let installedAppVersion = "gt_installed_app_version"
+    /// The build (`CFBundleVersion`) recorded alongside `installedAppVersion`. A separate key so an
+    /// older SDK that downgrades still reads the version key unchanged. Absent on a legacy marker:
+    /// the first launch with the same version backfills it WITHOUT an `$app_update`. The value is the
+    /// version, a unit separator and the build (`AppLifecycleEventDecider.buildMarker`): a build whose version
+    /// differs from `installedAppVersion` (an older SDK rewrote only the version) reads as absent.
+    static let installedAppBuild = "gt_installed_app_build"
 }

@@ -29,6 +29,40 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-26
+
+### Upgrading from 0.12.0
+
+- **Pin `exact: "0.13.0"`.** No public API is removed or renamed. Added: `SheepitConfig.logLevel` and the
+  `SheepitLogLevel` enum (also the Info.plist key `SheepitLogLevel`).
+- **Console output changes without any config change.** The os_log subsystem is now `ai.sheepit.sdk`
+  (update Console / `log stream` filters). `notice` lines need `.info`, so at the unset default (`.warning`)
+  they are now silent; set `logLevel = .info` or `debug: true` to keep them.
+- **`flagChanges()` is no longer a per-poll heartbeat.** It now fires only when a flag value, an experiment
+  assignment or the applied identity changes. Code that used it to detect that a refresh ran should use
+  `diagnostics()` / `getRecentDiagnostics()` (`config.applied_unchanged` / `config.applied_changed`) instead.
+- The first launch on 0.13.0 has no stored build, so it records one and emits no build-triggered
+  `$app_update` (a version change still fires as before). Build-only updates count from the next build.
+
+### Added
+
+- `SheepitConfig.logLevel` (`SheepitLogLevel`: `.off`, `.error`, `.warning`, `.info`, `.debug`; `nil` by default, which runs as `.warning`), also settable from Info.plist as `SheepitLogLevel` (case-insensitive; `none` is an alias of `off`; an invalid value or a near-miss key name warns in every environment and leaves it unset). An explicit level (code or Info.plist) always wins over `debug: true`; `debug: true` only raises the unset default to `.debug`. `.off` silences everything, including the missing-`SheepitAPIURL` `.fault`, which stays visible as the `config.hosted_default_api_url` diagnostic.
+
+### Changed
+
+- The os_log subsystem is now `ai.sheepit.sdk` (was `ai.goatech.sdk`). Update any Console or `log stream` filter. The storage suite name is unchanged.
+- `.off` also suppresses the `.fault` for a missing `SheepitAPIURL`; the diagnostic bus (`getRecentDiagnostics()` / `onDiagnostic`, code `config.hosted_default_api_url`) still carries it.
+- `warn` and `notice` lines are now gated by `logLevel`; before, they always logged.
+
+### Fixed
+
+- `flagChanges()` no longer fires, and the cached config body is no longer rewritten, on every `/v1/config` poll. The API answers a full 200 each interval, each with a fresh `assignment_token` and `etag`, and SheepitKit read every one as a change. A poll whose flag values and experiment assignments match the applied ones now publishes nothing and only refreshes the cache's freshness stamp; the live token is still taken from every response. A changed flag value, assignment, or applied identity publishes and writes as before. `diagnostics()` / `getRecentDiagnostics()` report `config.applied_unchanged` / `config.applied_changed` (debug) for each applied response that reaches the cache (a body held back after `identify()` emits neither; an oversize one emits `config.cache_too_large`). `flagChanges()` is therefore no longer a per-poll heartbeat: do not use it to detect that a refresh ran.
+
+- `$app_update` now fires when only the build (`CFBundleVersion`) changes, not just the version. It carries `previous_build` / `current_build` (omitted when unknown) and `trigger` (`"version"` or `"build"`). The build is recorded in a new `gt_installed_app_build` key beside the unchanged version key; an install with only the old version marker backfills it silently on its first launch, with no event. Builds shipped before the host app takes this SDK are never backfilled.
+- `$app_update` no longer fires one spurious `trigger=build` after a downgrade and re-upgrade. The stored build (`gt_installed_app_build`) is now bound to the version it was recorded for (`"<version>\u{1F}<build>"`); a build recorded for another version, or a bare value from an earlier SheepitKit, reads as unknown and is migrated silently. The version key is unchanged, so an older SDK reads it as before. For `$app_update`, device registration, performance and feedback payloads, an empty `CFBundleVersion` is now treated as unknown: never stored, and no `current_build: ""` on the wire. (Tracked events still stamp `app.build` from the raw value; that is a separate follow-up.)
+- The config cache skip (an unchanged poll no longer rewrites the body) now also requires the stored label to decode and equal the applied one, as the 304 path does, instead of only checking that a label exists.
+- The `captureError` and `recordRequest` burst limiters now time their 60-second window on `CLOCK_MONOTONIC`, which keeps running while the device sleeps. They used `ProcessInfo.systemUptime`, which stops during sleep, so a window opened before a night asleep could still read as open on wake and suppress the first errors of the new session.
+
 ## [0.12.0] - 2026-11-24
 
 ### Upgrading from 0.11.0

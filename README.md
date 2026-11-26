@@ -17,17 +17,17 @@ Web and backend get flags and experiments from the Sheepit SDKs, and native apps
 
 ## Install
 
-Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.12.0`), mirrored from the monorepo by CI.
+Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.13.0`), mirrored from the monorepo by CI.
 
 ### Xcode
 
-**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.12.0`.
+**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.13.0`.
 
-> 🔴 **Choose "Exact Version" `0.12.0`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
-> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.12.0` and
+> 🔴 **Choose "Exact Version" `0.13.0`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
+> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.13.0` and
 > export a different product name (`SheepitSDK`, not `SheepitKit`). Semver ranks them higher,
 > so Xcode pre-fills its default rule from `1.0.1` and resolves the wrong release. Pin
-> `exact: "0.12.0"` and upgrade deliberately. See the CHANGELOG's "Version policy".
+> `exact: "0.13.0"` and upgrade deliberately. See the CHANGELOG's "Version policy".
 
 > 🔴 **Set `apiUrl` (or `SheepitAPIURL`) and the publishable key once, and never edit them.**
 > Device ids are stored per `[apiUrl, environment, apiKey]`, hashed over the raw strings
@@ -38,7 +38,7 @@ Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and publishe
 
 > 🔴 **`SheepitAPIURL` in Info.plist is required for self-hosted installs.** Without it every event
 > goes to the hosted API (`api.sheepit.ai`). The client logs a `.fault` line in the unified log
-> (subsystem `ai.goatech.sdk`) at `create(config:)` (also when `SheepitConfig(apiKey:)` is created without `apiUrl`), and `config.isUsingDefaultHost` is `true`.
+> (subsystem `ai.sheepit.sdk`; silenced by `logLevel: .off`, which leaves the `config.hosted_default_api_url` diagnostic in `getRecentDiagnostics()`) at `create(config:)` (also when `SheepitConfig(apiKey:)` is created without `apiUrl`), and `config.isUsingDefaultHost` is `true`.
 > (An app that names the hosted API itself, in code or in the plist, chose it and gets no fault;
 > `isUsingDefaultHost` is still `true` for it.)
 
@@ -62,7 +62,7 @@ XCTAssertFalse(config.isUsingDefaultHost)           // self-hosted installs only
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.12.0"),
+  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.13.0"),
 ]
 ```
 
@@ -167,7 +167,7 @@ func example(sheepit: SheepitClient) async {
 SheepitKit evaluates nothing locally. It fetches `GET /v1/config`, which returns values the API has already evaluated for this device, and caches them. `flag(_:default:)` and `experiment(_:)` read that cache synchronously.
 
 - Configuration is polled every `configRefreshInterval`, **300 seconds by default**. A flag change or kill switch can therefore take up to about five minutes to reach a running app; lower `configRefreshInterval` if you need faster propagation.
-- The last config fetched is kept on the device, so a launch that cannot reach the server (airplane mode, no signal, off a VPN) keeps the flags and experiment arms the device last had, **whatever their age**, and they are in memory before `create(config:)` / `initialize(config:)` return: a flag read on the next line answers with the cached value. Past `configStaleAfter` (**24 hours**, counted from when the server last sent or confirmed the config) it is reported stale, and still applied (`.infinity` turns that off). A failed fetch never deletes the cache; a successful one replaces it; `reset()` deletes it; `identify()` to a different user deletes the copy on disk (memory keeps answering until that user's config lands). `status().configFreshness` reports where the applied config came from (`.server` or `.cache`), when it was fetched, its `age` and `isStale`, so you can show "cached, 30 h old". To bound how long a device that stops fetching serves old targeting, set a finite `configOfflineMaxAge`: checked at launch, an older cache is deleted and flags read their defaults until a fetch lands. `604_800` (7 days) is the behaviour of 0.9.0 to 0.10.1; `86_400` that of 0.8.0 and earlier. The default reads `.infinity`, so check `isFinite` before converting it with `Int(...)`, which traps on it. The diagnostics `config.launch_cache_applied` (with `config_age_ms`) and `config.launch_cache_dropped` (with `reason`) report each launch.
+- The last config fetched is kept on the device, so a launch that cannot reach the server (airplane mode, no signal, off a VPN) keeps the flags and experiment arms the device last had, **whatever their age**, and they are in memory before `create(config:)` / `initialize(config:)` return: a flag read on the next line answers with the cached value. Past `configStaleAfter` (**24 hours**, counted from when the server last sent or confirmed the config) it is reported stale, and still applied (`.infinity` turns that off). A failed fetch never deletes the cache; a successful one replaces it; `reset()` deletes it; `identify()` to a different user deletes the copy on disk (memory keeps answering until that user's config lands). `status().configFreshness` reports where the applied config came from (`.server` or `.cache`), when it was fetched, its `age` and `isStale`, so you can show "cached, 30 h old". To bound how long a device that stops fetching serves old targeting, set a finite `configOfflineMaxAge`: checked at launch, an older cache is deleted and flags read their defaults until a fetch lands. `604_800` (7 days) is the behaviour of 0.9.0 to 0.10.1; `86_400` that of 0.8.0 and earlier. The default reads `.infinity`, so check `isFinite` before converting it with `Int(...)`, which traps on it. The diagnostics `config.launch_cache_applied` (with `config_age_ms`) and `config.launch_cache_dropped` (with `reason`) report each launch. At debug level, `config.applied_unchanged` and `config.applied_changed` say, for each applied server response that reaches the cache (a body held back after an `identify()` emits neither, an oversize one emits `config.cache_too_large`), whether its flag values and assignments differed from the applied ones (unchanged: nothing published, cached body not rewritten).
 - The first `flag` read per flag and the first `experiment` read per experiment emit `$flag_exposure` / `$experiment_exposure`, each with `config_source` (`server` or `cache`) and `config_age_ms` (absent when the cache's stamp is later than the device clock), so an analysis can separate evaluations made from an old cache. `inspect(_:default:)` never emits exposure.
 - Every payload reports the device the app runs on as `platform`: `ios` (iPhone), `ipados` (iPad, and Vision Pro), `macos` (a Mac app, a Catalyst app, or an iPhone/iPad app running on an Apple-silicon Mac), `tvos` or `watchos`. A flag targeted at `ios` also reaches `ipados` devices; `macos`, `tvos` and `watchos` receive only flags targeted at them or at every platform.
 
@@ -175,29 +175,30 @@ SheepitKit evaluates nothing locally. It fetches `GET /v1/config`, which returns
 
 `SheepitConfig.init(apiKey:…)`; every parameter except `apiKey` has a default.
 
-| Parameter                | Type                                            | Default                               |
-| ------------------------ | ----------------------------------------------- | ------------------------------------- |
-| `apiKey`                 | `String` (required)                             | —                                     |
-| `environment`            | `String`                                        | `"production"`                        |
-| `apiUrl`                 | `String`                                        | `"https://api.sheepit.ai"`            |
-| `flushInterval`          | `TimeInterval` (s)                              | `5.0`                                 |
-| `flushSize`              | `Int`                                           | `20`                                  |
-| `configRefreshInterval`  | `TimeInterval` (s)                              | `300`                                 |
-| `configStaleAfter`       | `TimeInterval` (s)                              | `86_400` (24 hours)                   |
-| `configOfflineMaxAge`    | `TimeInterval` (s)                              | `.infinity` (no limit)                |
-| `maxQueueSize`           | `Int`                                           | `1000`                                |
-| `maxOfflineQueueSize`    | `Int`                                           | `500`                                 |
-| `retryAttempts`          | `Int`                                           | `3`                                   |
-| `debug`                  | `Bool`                                          | `false`                               |
-| `onEvent`                | `(@Sendable (String, [String: Any]?) -> Void)?` | `nil`                                 |
-| `performance`            | `PerformanceConfig`                             | `.init()`: **off** (`enabled: false`) |
-| `crashes`                | `CrashConfig`                                   | `.init()`: **on** (`enabled: true`)   |
-| `appVersion`             | `String?`                                       | `nil` → `CFBundleShortVersionString`  |
-| `onDiagnostic`           | `DiagnosticListener?`                           | `nil`                                 |
-| `diagnosticBufferSize`   | `Int`                                           | `100`                                 |
-| `allowFlagOverrides`     | `Bool?`                                         | `nil` (follows `debug`)               |
-| `allowSecretKeyInClient` | `Bool`                                          | `false` (tests only)                  |
-| `requestTelemetryHosts`  | `[String]`                                      | `[]` (records no requests)            |
+| Parameter                | Type                                            | Default                                      |
+| ------------------------ | ----------------------------------------------- | -------------------------------------------- |
+| `apiKey`                 | `String` (required)                             | —                                            |
+| `environment`            | `String`                                        | `"production"`                               |
+| `apiUrl`                 | `String`                                        | `"https://api.sheepit.ai"`                   |
+| `flushInterval`          | `TimeInterval` (s)                              | `5.0`                                        |
+| `flushSize`              | `Int`                                           | `20`                                         |
+| `configRefreshInterval`  | `TimeInterval` (s)                              | `300`                                        |
+| `configStaleAfter`       | `TimeInterval` (s)                              | `86_400` (24 hours)                          |
+| `configOfflineMaxAge`    | `TimeInterval` (s)                              | `.infinity` (no limit)                       |
+| `maxQueueSize`           | `Int`                                           | `1000`                                       |
+| `maxOfflineQueueSize`    | `Int`                                           | `500`                                        |
+| `retryAttempts`          | `Int`                                           | `3`                                          |
+| `debug`                  | `Bool`                                          | `false`                                      |
+| `logLevel`               | `SheepitLogLevel?`                              | `nil` → `.debug` if `debug`, else `.warning` |
+| `onEvent`                | `(@Sendable (String, [String: Any]?) -> Void)?` | `nil`                                        |
+| `performance`            | `PerformanceConfig`                             | `.init()`: **off** (`enabled: false`)        |
+| `crashes`                | `CrashConfig`                                   | `.init()`: **on** (`enabled: true`)          |
+| `appVersion`             | `String?`                                       | `nil` → `CFBundleShortVersionString`         |
+| `onDiagnostic`           | `DiagnosticListener?`                           | `nil`                                        |
+| `diagnosticBufferSize`   | `Int`                                           | `100`                                        |
+| `allowFlagOverrides`     | `Bool?`                                         | `nil` (follows `debug`)                      |
+| `allowSecretKeyInClient` | `Bool`                                          | `false` (tests only)                         |
+| `requestTelemetryHosts`  | `[String]`                                      | `[]` (records no requests)                   |
 
 `maxQueueSize` bounds the in-memory event queue; `maxOfflineQueueSize` bounds failed events retained on disk. It defaults to 500 and is clamped to `100...2_000` in configuration and again at consumption (including later config mutations), with `offline_queue.capacity_clamped` reporting the requested and effective sizes. Healthy live delivery is independent of this limit and uses normal request chunking. On a retryable failure the SDK writes to disk only what fits, oldest first behind any existing backlog, and keeps the rest in the in-memory queue (`maxQueueSize`), so a failure never evicts persisted events. Events held only in memory are lost if the process is killed before the next successful flush; raise `maxOfflineQueueSize` (up to 2,000) to persist more. A lower limit trims an existing backlog during accepted-client creation, emits `offline_queue.trimmed`, and persists the trimmed queue before startup delivery begins. Rejected clients and unpublished initialization candidates remain read-only. Both `maxOfflineQueueSize` and `screen(_:path:properties:)` are available from 0.12.0.
 
@@ -242,7 +243,9 @@ No path segment may contain `//` either: everything after it is cut off, and She
 | `SheepitAPIURL`      | String | `$(SHEEPIT_API_URL)`     |
 | `SheepitEnvironment` | String | `$(SHEEPIT_ENVIRONMENT)` |
 
-Key names are case-sensitive. A variant that differs only in case, spaces or punctuation (`SheepitAPIUrl`, `SHEEPIT_API_URL`) is reported rather than ignored: for `SheepitAPIKey` and `SheepitAPIURL` the client is inert, and for `SheepitEnvironment` it warns and uses `"production"`. If your project already has an Info.plist file, add the same entries to it instead:
+Optional: `SheepitLogLevel` (String: `off`, `error`, `warning`, `info` or `debug`, case-insensitive; `none` is an alias of `off`) sets `logLevel` from Info.plist; an unrecognised value, or a variant key name such as `SheepitLoglevel`, warns (in every environment) and leaves `logLevel` unset (`warning`, or `debug` if `debug` is on).
+
+Key names are case-sensitive. A variant that differs only in case, spaces or punctuation (`SheepitAPIUrl`, `SHEEPIT_API_URL`) is reported rather than ignored: for `SheepitAPIKey` and `SheepitAPIURL` the client is inert, for `SheepitEnvironment` it warns and uses `"production"`, and for `SheepitLogLevel` it warns and uses `warning`. If your project already has an Info.plist file, add the same entries to it instead:
 
 ```xml
 <key>SheepitAPIKey</key>
@@ -275,6 +278,17 @@ Setting `config.apiUrl` or `config.environment` yourself after `SheepitConfig(bu
 
 TestFlight and the App Store ship the same binary, so the URL compiled into the build you test in TestFlight is the one App Store users get. Archive with the configuration you mean to release.
 
+## Console logging
+
+`SheepitConfig.logLevel` (`.off`, `.error`, `.warning`, `.info`, `.debug`; unset by default, which means `.warning`) controls what SheepitKit writes to the unified log under subsystem `ai.sheepit.sdk` (`.off` writes nothing). `debug: true` raises only the default to `.debug`; an explicit `logLevel` always wins, so `.off` with `debug: true` is silent and `.error` with `debug: true` stays `.error`. An `SheepitLogLevel` Info.plist value counts as explicit. `.off` also silences the one `.fault` the SDK raises for a missing `SheepitAPIURL`; the same text stays in `getRecentDiagnostics()` / `onDiagnostic`. Logs stay on the device and are never sent anywhere.
+
+`debug: true` also turns on `allowFlagOverrides` when that is left unset. Migrating to `logLevel: .debug` alone therefore loses `overrideFlag`; set `allowFlagOverrides = true` as well.
+
+```swift
+var config = SheepitConfig(apiKey: key)
+config.logLevel = .off
+```
+
 ## API reference
 
 | Symbol                                                              | Purpose                                                                                                                               |
@@ -301,7 +315,7 @@ TestFlight and the App Store ship the same binary, so the URL compiled into the 
 | `getOverrides()`                                                    | Read the debug flag overrides currently set                                                                                           |
 | `inspect(_:default:)`                                               | Non-exposing diagnostic read — `SheepitFlagInspection` (dev menu)                                                                     |
 | `knownFlagKeys()`                                                   | Sorted union of remote-valued + overridden flag keys                                                                                  |
-| `flagChanges()`                                                     | `AsyncStream<Void>` — fires on config apply / override set / clear                                                                    |
+| `flagChanges()`                                                     | `AsyncStream<Void>` — fires when a refresh changes flag values or assignments / override set / clear                                  |
 | `status()`                                                          | Queues, `lastFlushAt`, device / user id, `identity` (server side), `configFreshness`                                                  |
 | `diagnostics()` / `getRecentDiagnostics()`                          | Live and buffered internal SDK events                                                                                                 |
 | `SheepitConfig`                                                     | Configuration, including optional `crashes` and `performance`                                                                         |

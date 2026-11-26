@@ -182,9 +182,7 @@ public final class SheepitClient: @unchecked Sendable {
         // segment rather than silently collapsing into a well-formed-looking segment
         // count — those three shapes were admitted before this fix (finding E-005).
         let segments = trimmed.split(separator: "_", omittingEmptySubsequences: false)
-        let malformed = "Invalid API key format. Expected a publishable key, shaped "
-            + "{prefix}_pub_{env}_{secret}: an alphanumeric prefix (lp, si), a 3-character "
-            + "lowercase environment slug and a 64-character lowercase hex secret."
+        let malformed = malformedKeyRejection
 
         // 🔴 2026-09 security follow-up (round 2), finding M3: this used to constrain ONLY
         // `segments[secretSegmentIndex]` to printable ASCII, leaving segment 0 (vendor) and
@@ -315,6 +313,19 @@ public final class SheepitClient: @unchecked Sendable {
             with: "$1",
             options: .regularExpression
         )
+    }
+
+    private static let malformedKeyRejection =
+        "Invalid API key format. Expected a publishable key, shaped "
+        + "{prefix}_pub_{env}_{secret}: an alphanumeric prefix (lp, si), a 3-character "
+        + "lowercase environment slug and a 64-character lowercase hex secret."
+
+    /// The inert reason when it is fixed SDK text that echoes nothing the host supplied, else nil.
+    /// Only the three API-key reasons qualify: the apiUrl reasons echo the URL (a query string or
+    /// fragment can carry a token that `redactingUserinfo` does not strip) and the environment
+    /// reason echoes the environment string, so those stay behind `Logger.error`'s `%{private}@`.
+    static func publiclyLoggableInertReason(_ reason: String) -> String? {
+        [malformedKeyRejection, devKeyRejection, secretKeyRejection].contains(reason) ? reason : nil
     }
 
     private static let devKeyRejection =
@@ -1088,9 +1099,11 @@ public final class SheepitClient: @unchecked Sendable {
             _ = destroyedFlag.testAndSet()
             log.error(inertReason)
             // `error` is `%{private}@`, so in the Xcode console the reason reads `<private>`.
-            // An Info.plist reason is SDK-composed and never holds the key value, so repeat it
-            // unredacted: a misconfigured xcconfig is otherwise nearly invisible in Debug.
-            if let consoleLine = config.infoPlistConsoleWarning(forInertReason: inertReason) {
+            // An Info.plist reason is SDK-composed and never holds the key value, and the three
+            // API-key reasons are fixed text, so repeat those unredacted: a misconfigured xcconfig
+            // or a wrong key type is otherwise nearly invisible in Debug.
+            if let consoleLine = config.infoPlistConsoleWarning(forInertReason: inertReason)
+                ?? SheepitClient.publiclyLoggableInertReason(inertReason) {
                 log.warn(consoleLine)
             }
             diagnosticBus.emit(

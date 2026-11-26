@@ -110,9 +110,10 @@ extension SheepitConfig {
     /// Warnings a started client logs and emits. A `SheepitEnvironment` spelling variant fell back
     /// to `"production"`, so it only applies while `environment` is still that (a host that set
     /// `environment` itself has resolved it). `SheepitLogLevel` problems apply in every
-    /// environment.
+    /// environment, but not once the host set `logLevel` in code: the plist value is then moot.
     var activeInfoPlistWarnings: [String] {
-        (environment == "production" ? infoPlistWarnings : []) + infoPlistLogLevelWarnings
+        (environment == "production" ? infoPlistWarnings : [])
+            + (logLevel == nil ? infoPlistLogLevelWarnings : [])
     }
 
     /// The Info.plist reason repeated for the unredacted console, or `nil` when `inertReason`

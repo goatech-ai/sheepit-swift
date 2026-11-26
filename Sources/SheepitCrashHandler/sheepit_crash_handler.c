@@ -191,6 +191,10 @@ int sheepit_crash_handler_install(const char *crash_file_path) {
         return -1;
     }
 
+#if defined(__APPLE__)
+    sheepit_image_snapshot_prepare();
+#endif
+
     s_mmap_fd = fd;
     s_report = (sheepit_crash_report_t *)map;
     memset(s_report, 0, s_mmap_size);

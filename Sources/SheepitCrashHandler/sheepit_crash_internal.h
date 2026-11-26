@@ -73,6 +73,22 @@ typedef struct {
     bool truncated;        // more images were loaded than SHEEPIT_MAX_IMAGES
 } sheepit_image_scan_t;
 
+/// Capacity and name length of the pre-captured image list (sheepit_crash_image_snapshot.c).
+/// Twice the report's table, so images past SHEEPIT_MAX_IMAGES still widen the code mask.
+#define SHEEPIT_SNAPSHOT_CAPACITY 1024
+#define SHEEPIT_SNAPSHOT_NAME_MAX 512
+
+struct mach_header;
+
+/// Slots handed out so far, capped at the capacity. Async-signal-safe (atomic load).
+uint32_t sheepit_internal_snapshot_extent(void);
+
+/// Slot `index`: its full path and mach header. false when unwritten or the image was unloaded.
+bool sheepit_internal_snapshot_get(uint32_t index, const char **name, const struct mach_header **header);
+
+/// true when more images loaded than the snapshot can hold.
+bool sheepit_internal_snapshot_overflowed(void);
+
 /// Capture the binary image table; fills the supplement's parallel arrays when `supp` is set.
 sheepit_image_scan_t sheepit_internal_capture_images(sheepit_binary_image_list_t *list,
                                                      sheepit_crash_supplement_t *supp);

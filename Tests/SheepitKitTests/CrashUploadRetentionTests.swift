@@ -445,23 +445,31 @@ final class PendingCrashStoreLocationTests: IsolatedTestCase {
         XCTAssertTrue(path.hasSuffix("ai.goatech.sdk/crashes/pending"), path)
     }
 
-    /// Every client a test builds without injecting a directory must stay off the developer's
-    /// real `~/Library/Application Support/ai.goatech.sdk/crashes/pending`.
-    func testUnderXCTestTheDefaultQueueIsNotTheRealOne() {
+    /// SheepitKit's own tests redirect the default queue through the seam so none touches the
+    /// developer's real queue.
+    func testTheTestTargetRedirectsTheDefaultQueueThroughTheSeam() {
         let path = PendingCrashStore.defaultDirectory().path
+        XCTAssertNotNil(PendingCrashStore.directoryOverride)
         XCTAssertNotEqual(path, PendingCrashStore.productionDirectory().path)
         XCTAssertFalse(path.contains("Application Support"), path)
     }
 
-    /// A PID alone recycles: a later run drawing the same PID would upload what an earlier
-    /// one left queued.
-    func testTheXCTestQueueIsUniquePerRunAndStableWithinOne() {
-        let queue = PendingCrashStore.defaultDirectory()
-        XCTAssertEqual(PendingCrashStore.defaultDirectory(), queue, "one queue for the whole process")
-        let folder = queue.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
-        let pidOnly = "ai.goatech.sdk-xctest-\(ProcessInfo.processInfo.processIdentifier)"
-        XCTAssertTrue(folder.hasPrefix(pidOnly + "-"), folder)
-        XCTAssertNotNil(UUID(uuidString: String(folder.dropFirst(pidOnly.count + 1))), folder)
+    /// XCTest is loaded in this process, exactly as in a customer's app-hosted tests. With no
+    /// override set, the queue must be the production one: the shipped binary no longer sniffs
+    /// for XCTest, which used to send a customer's queue to a per-run temp directory.
+    func testWithNoOverrideTheProductionQueueIsUsedEvenThoughXCTestIsLoaded() {
+        XCTAssertNotNil(NSClassFromString("XCTestCase"))
+        let saved = PendingCrashStore.directoryOverride
+        let savedFeedback = PendingFeedbackStore.baseDirectoryOverride
+        PendingCrashStore.directoryOverride = nil
+        PendingFeedbackStore.baseDirectoryOverride = nil
+        defer {
+            PendingCrashStore.directoryOverride = saved
+            PendingFeedbackStore.baseDirectoryOverride = savedFeedback
+        }
+        XCTAssertEqual(PendingCrashStore.defaultDirectory(), PendingCrashStore.productionDirectory())
+        XCTAssertTrue(PendingFeedbackStore.defaultBaseDirectory().path.hasSuffix("ai.goatech.sdk/feedback"))
+        XCTAssertFalse(PendingFeedbackStore.defaultBaseDirectory().path.contains("xctest"))
     }
 
     /// 🔴 Do not "fix" this by redirecting the live file under XCTest the way the queue is. The

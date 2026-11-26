@@ -130,6 +130,33 @@ final class PlatformAndVersionTests: IsolatedTestCase {
         )
     }
 
+    /// `app.build` on every stream: an empty `CFBundleVersion` is absent (it used to ship `""` on
+    /// every event), and a long one is cut to the crash buffer's bound like the version.
+    func testWireBuildNumberTreatsEmptyAsAbsentAndBoundsLongValues() throws {
+        XCTAssertNil(DeviceProfile.wireBuildNumber(raw: nil))
+        XCTAssertNil(DeviceProfile.wireBuildNumber(raw: ""))
+        XCTAssertEqual(DeviceProfile.wireBuildNumber(raw: "412"), "412")
+        // Whitespace is not trimmed, matching `hostOverride` for `appVersion`: pinned so a change
+        // of that rule is deliberate and covers both fields.
+        XCTAssertEqual(DeviceProfile.wireBuildNumber(raw: "   "), "   ")
+        let long = try XCTUnwrap(DeviceProfile.wireBuildNumber(raw: String(repeating: "9", count: 200)))
+        XCTAssertLessThanOrEqual(long.utf16.count, SDKDefaults.appVersionMaxLength)
+        XCTAssertLessThanOrEqual(long.utf8.count, DeviceProfile.crashContextStringMaxUTF8)
+    }
+
+    /// The event snapshot is what stamped `app.build: ""`; it must route through the same rule.
+    func testTrackSnapshotOmitsAnEmptyBuild() {
+        XCTAssertNil(TrackSnapshot.capture(appVersion: "1.0", rawBuild: "").appBuild)
+        XCTAssertEqual(TrackSnapshot.capture(appVersion: "1.0", rawBuild: "7").appBuild, "7")
+    }
+
+    func testTheBundleSeamFeedsVersionAndBuild() {
+        DeviceProfile.infoDictionaryOverride = ["CFBundleShortVersionString": "3.1", "CFBundleVersion": "9"]
+        defer { DeviceProfile.infoDictionaryOverride = nil }
+        XCTAssertEqual(DeviceProfile.wireAppVersion(override: nil), "3.1")
+        XCTAssertEqual(DeviceProfile.wireBuildNumber(), "9")
+    }
+
     /// The 63 is the crash context's C array minus its NUL. If the header's field changes size,
     /// events and crashes would bound differently again; this keeps the constant tied to it.
     func testTheCrashBoundMatchesTheCStruct() {

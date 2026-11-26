@@ -49,7 +49,10 @@ enum AppLifecycleEventDecider {
     /// pre-binding value, or was recorded for a different version (all read as "legacy": the
     /// emitter backfills silently).
     static func storedBuild(marker: String?, forVersion version: String) -> String? {
-        guard let marker, let index = marker.firstIndex(of: markerSeparator) else { return nil }
+        // The LAST separator: a host `appVersion` may itself contain U+001F, while a build is not
+        // expected to (`CFBundleVersion` is digits and dots), so the build is whatever follows the
+        // last one. Trade-off: a build that does contain U+001F is now unreadable (read as legacy).
+        guard let marker, let index = marker.lastIndex(of: markerSeparator) else { return nil }
         let build = marker[marker.index(after: index)...]
         guard marker[..<index] == version, !build.isEmpty else { return nil }
         return String(build)

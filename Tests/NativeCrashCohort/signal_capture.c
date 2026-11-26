@@ -47,6 +47,12 @@ int main(int argc, char **argv) {
     }
     sheepit_crash_report_t *report = sheepit_read_pending_crash_report(report_path);
     if (!report) return 1;
+    if (report->images.image_count == 0) {
+        // The handler reads the pre-captured image snapshot; an empty table means it was never filled.
+        fprintf(stderr, "Production signal handler captured no binary images.\n");
+        free(report);
+        return 1;
+    }
     sheepit_crash_cohort_t cohort = {0};
     sheepit_crash_cohort_outcome_t outcome = sheepit_read_crash_cohort(
         supplement_path, report->timestamp_ms, report->images.image_count, &cohort);

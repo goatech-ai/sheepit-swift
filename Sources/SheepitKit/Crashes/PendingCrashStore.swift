@@ -36,27 +36,17 @@ struct PendingCrashStore: Sendable {
         self.directory = directory
     }
 
-    /// `productionDirectory()`, except when XCTest is loaded, where it is a temp directory
-    /// unique to this run. The package's own tests build ~140 clients through the public
-    /// factories, and a host app's unit tests may build more; none of them may read or reap the
-    /// developer's real queue. Release apps never load XCTest, so they get the production path.
+    /// Test seam: SheepitKit's own test target points the default queue at a per-run temp
+    /// directory so no test reads or reaps a developer's real queue. Nil in every shipped
+    /// build, so a host app's own tests (which load XCTest) keep the production queue.
     ///
-    /// 🔴 Only the queue moves — never the live crash file (`CrashReporter.productionLiveDirectory`).
-    /// The check is "XCTest is loaded", not "this is a test run": in a process where it misfires,
-    /// a moved live file would be looked for somewhere new on every launch and crash capture
-    /// would silently stop. A misfire here costs only cross-launch retries.
-    static func defaultDirectory() -> URL {
-        guard NSClassFromString("XCTestCase") != nil else { return productionDirectory() }
-        return FileManager.default.temporaryDirectory.appendingPathComponent(
-            "ai.goatech.sdk-xctest-\(ProcessInfo.processInfo.processIdentifier)-\(xctestRunID)/crashes/pending",
-            isDirectory: true
-        )
-    }
+    /// 🔴 Only the queue can move — never the live crash file (`CrashReporter.productionLiveDirectory`).
+    nonisolated(unsafe) static var directoryOverride: URL?
 
-    /// Makes `defaultDirectory()` unique per run, not just per PID: PIDs recycle, and a later
-    /// run drawing the same PID would upload what an earlier one left queued. Fixed for the
-    /// life of the process.
-    private static let xctestRunID = UUID().uuidString
+    /// `directoryOverride` when a test set one, otherwise `productionDirectory()`.
+    static func defaultDirectory() -> URL {
+        directoryOverride ?? productionDirectory()
+    }
 
     /// `<Application Support>/ai.goatech.sdk/crashes/pending`.
     static func productionDirectory() -> URL {

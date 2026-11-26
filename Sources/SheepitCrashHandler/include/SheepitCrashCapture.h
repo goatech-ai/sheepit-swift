@@ -31,6 +31,16 @@ typedef struct {
     bool has_lr;   // arm64 only; x86_64 keeps the return address on the stack
 } sheepit_register_seed_t;
 
+/// Start the pre-captured loaded-image list the signal handler reads instead of calling dyld.
+/// Idempotent and called by the handler's install; never call it from a signal handler.
+void sheepit_image_snapshot_prepare(void);
+
+/// Images in the snapshot (test observation; 0 before sheepit_image_snapshot_prepare).
+uint32_t sheepit_image_snapshot_count(void);
+
+/// Whether the snapshot holds an image with exactly this full path (test observation).
+bool sheepit_image_snapshot_contains_path(const char *path);
+
 /// Copy `len` bytes from `src` without dereferencing it. @return false if any byte is unreadable.
 bool sheepit_safe_read(uintptr_t src, void *dst, size_t len);
 

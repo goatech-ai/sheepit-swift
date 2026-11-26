@@ -57,6 +57,13 @@ extension PerfBatchContext {
         return userId == live.userId && deviceId == liveDevice
     }
 
+    /// What a window ships when it cannot be attributed to its own identity: the sample's measurements
+    /// with no user, session, device or receipt. Never nil, so the monitor's nil-context backfill
+    /// (which stamps the LIVE identity and receipt) cannot attach someone else's identity to it.
+    static func anonymous(from sampled: PerfBatchContext?) -> PerfBatchContext {
+        sampled?.anonymized() ?? unattributed(appVersion: nil)
+    }
+
     /// The same measurement with no user, session, device or receipt.
     func anonymized() -> PerfBatchContext {
         var copy = withoutReceipt()

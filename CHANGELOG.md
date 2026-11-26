@@ -29,6 +29,33 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-11-26
+
+### Upgrading from 0.13.0
+
+- **Pin `exact: "0.13.1"`.** No public API is added, removed or renamed.
+- **Behavior change for apps whose own unit or snapshot tests start SheepitKit:** queued crash reports and feedback are no longer redirected to a per-run temp directory when XCTest is loaded. A host app's own unit or snapshot tests now use the production queue: they can upload and clear real pending reports, and adopt a crash left over from before the run. Before, that queue was a temp directory discarded between runs, so queued items were lost. SheepitKit's own tests isolate through an internal seam, and the runtime XCTest detection is gone from the shipped binary. To leave the real queues untouched, do not start SheepitKit in that test run. `crashes: CrashConfig(enabled: false)` stops crash capture and upload, but launch still prunes expired crash reports (the same ones a normal launch drops) and drains the feedback queue. A test API URL does not isolate the crash queue: it is local, not scoped by URL, and a test server's response can delete a real report. The feedback queue is scoped by API URL.
+- Events captured by 0.13.1 from an app whose `CFBundleVersion` is empty omit `app.build` instead of sending `""`. Events already queued by 0.13.0 and flushed after the upgrade still carry `""`.
+
+### Fixed
+
+- The crash handler no longer calls dyld (`_dyld_image_count`, `_dyld_get_image_name`, `_dyld_get_image_header`) from inside the signal handler, where it could take a lock a crash during an image load already holds. The loaded-image list is now captured at install time and kept current by dyld's add/remove-image callbacks, in a fixed-capacity array the handler only reads. The on-disk crash report format is unchanged.
+- A user switch landing between a performance summary's sample and its lock could ship the previous user's assignment receipt on the new user's frames (frame summary) or cold start. The window check now runs under the lock, with one read of the identity epoch. A window with no usable sample (overtaken by a switch, or no device id) ships an explicitly anonymized context (no user, device, session or receipt), so the monitor's backfill cannot attach the live identity to it; a frame window is sampled again at the next report.
+- **`app.build` is no longer `""` on events.** The event snapshot stamped `CFBundleVersion` raw, so an empty
+  one shipped `app.build: ""` on every event while crashes, performance, feedback and registration already
+  treated it as absent. It now goes through the same rule: empty is absent, a long value is bounded. This
+  closes the follow-up the 0.13.0 notes left open.
+- **`$app_update` build detection survives a host `appVersion` containing U+001F.** The stored build marker
+  was split on its first separator, so such a version made the stored build read as nil (a legacy marker) and
+  a build-only `$app_update` was never emitted for that install. It splits on the last one.
+- **An Info.plist `SheepitLogLevel` problem no longer warns when `logLevel` is set in code.** The plist value
+  is moot then; the warning only misled.
+- **The inert-client reason for a rejected API key is readable in the Xcode console.** `os_log` redacted it
+  as `<private>`. Only the three fixed API-key reasons are repeated unredacted; the `apiUrl` and
+  `environment` reasons echo host input and stay private.
+- README: an unrecognised `SheepitLogLevel` leaves the level unset (so `debug: true` still means `.debug`)
+  rather than forcing `warning`.
+
 ## [0.13.0] - 2026-11-26
 
 ### Upgrading from 0.12.0

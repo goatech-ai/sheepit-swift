@@ -8,8 +8,8 @@ import XCTest
 /// decision logic itself is verified independent of whether the XCTest host bundle happens
 /// to carry a `CFBundleShortVersionString` (it may or may not — see
 /// `CrashContextDeviceProfileTests.swift`'s own comment). The end-to-end `SheepitClient`
-/// tests below exercise the real wiring and are guarded with `XCTSkipIf` for the same
-/// reason.
+/// tests below exercise the real wiring against `DeviceProfile.infoDictionaryOverride`, so
+/// they run in every host instead of skipping when the bundle has no version.
 final class AppLifecycleEventDeciderTests: IsolatedTestCase {
     func testBuildMarkerIsBoundToItsVersion() {
         let marker = AppLifecycleEventDecider.buildMarker(version: "2.0", build: "41")
@@ -23,6 +23,16 @@ final class AppLifecycleEventDeciderTests: IsolatedTestCase {
             ),
             "an empty build is unknown, never a stored build"
         )
+    }
+
+    /// A host `appVersion` may contain U+001F. Splitting on the FIRST separator cut the version
+    /// short, so `storedBuild` was nil (read as a legacy marker) and `decide` returned `.none`: a
+    /// build-only `$app_update` was never emitted for that install. The last separator yields "41".
+    func testMarkerSplitsOnTheLastSeparator() {
+        let version = "1.0\u{1F}rc"
+        let marker = AppLifecycleEventDecider.buildMarker(version: version, build: "41")
+        XCTAssertEqual(AppLifecycleEventDecider.storedBuild(marker: marker, forVersion: version), "41")
+        XCTAssertNil(AppLifecycleEventDecider.storedBuild(marker: marker, forVersion: "1.0"))
     }
 
     func testEmptyBundleBuildIsUnknown() {
@@ -148,6 +158,16 @@ final class AppLifecycleEventDeciderTests: IsolatedTestCase {
 final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     private let suiteName = StorageIsolation.suiteName
 
+    override func setUp() {
+        super.setUp()
+        DeviceProfile.infoDictionaryOverride = ["CFBundleShortVersionString": "7.7.7", "CFBundleVersion": "77"]
+    }
+
+    override func tearDown() {
+        DeviceProfile.infoDictionaryOverride = nil
+        super.tearDown()
+    }
+
     private func restoring(_ key: String, to value: String?, _ body: () -> Void) {
         let defaults = UserDefaults(suiteName: suiteName)!
         let original = defaults.string(forKey: key)
@@ -179,7 +199,6 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     }
 
     func testAFreshInstallEmitsAppInstallEndToEnd() throws {
-        try XCTSkipIf(DeviceProfile.appVersion() == nil, "no CFBundleShortVersionString in this XCTest host")
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalMarker = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -215,7 +234,6 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     /// review follow-up on commit `ff9e51ab` MUST FIX 2a: a comment claimed the opposite
     /// ("install-then-open ordering"), and nothing pinned the real sequence to catch it.
     func testSessionStartActuallyPrecedesAppInstallOnAFreshInstall() throws {
-        try XCTSkipIf(DeviceProfile.appVersion() == nil, "no CFBundleShortVersionString in this XCTest host")
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalMarker = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -310,7 +328,6 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     /// must write the marker and emit NOTHING — not `$app_install`, and not `$app_update`
     /// either, since there is nothing yet to diff against.
     func testAnExistingInstallUpgradingWritesTheMarkerWithoutEmitting() throws {
-        try XCTSkipIf(DeviceProfile.appVersion() == nil, "no CFBundleShortVersionString in this XCTest host")
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalMarker = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -343,9 +360,7 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     }
 
     func testAVersionChangeEmitsAppUpdateEndToEnd() throws {
-        guard let currentVersion = DeviceProfile.appVersion() else {
-            throw XCTSkip("no CFBundleShortVersionString in this XCTest host")
-        }
+        let currentVersion = try XCTUnwrap(DeviceProfile.appVersion())
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalMarker = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -424,9 +439,7 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     /// Legacy marker (version, no build key) on the current version: the build key is written and
     /// nothing is tracked. Fails on the old code, which never wrote the build key.
     func testLegacyMarkerMigratesTheBuildKeyWithoutAnEvent() throws {
-        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
-            throw XCTSkip("no CFBundleVersion in this XCTest host")
-        }
+        let currentBuild = try XCTUnwrap(DeviceProfile.wireBuildNumber())
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -458,9 +471,7 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     /// Same version, different stored build: `$app_update` with the build properties and
     /// `trigger: "build"`, and the build marker advances.
     func testABuildOnlyChangeEmitsAppUpdateEndToEnd() throws {
-        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
-            throw XCTSkip("no CFBundleVersion in this XCTest host")
-        }
+        let currentBuild = try XCTUnwrap(DeviceProfile.wireBuildNumber())
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -498,9 +509,7 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     /// Downgrade then re-upgrade: an older SDK rewrote only the version key, so the stored build
     /// is bound to a different version. No event; the marker is rebound to the running version.
     func testBuildMarkerFromAnotherVersionIsSilentlyMigrated() throws {
-        guard let currentBuild = DeviceProfile.wireBuildNumber() else {
-            throw XCTSkip("no CFBundleVersion in this XCTest host")
-        }
+        let currentBuild = try XCTUnwrap(DeviceProfile.wireBuildNumber())
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalVersion = defaults.string(forKey: StorageKeys.installedAppVersion)
@@ -532,9 +541,7 @@ final class AppInstallAndUpdateEmissionTests: IsolatedTestCase {
     }
 
     func testTheSameVersionEmitsNothingEndToEnd() throws {
-        guard let currentVersion = DeviceProfile.appVersion() else {
-            throw XCTSkip("no CFBundleShortVersionString in this XCTest host")
-        }
+        let currentVersion = try XCTUnwrap(DeviceProfile.appVersion())
         let defaults = UserDefaults(suiteName: suiteName)!
         let originalDeviceId = defaults.string(forKey: StorageKeys.deviceId)
         let originalMarker = defaults.string(forKey: StorageKeys.installedAppVersion)

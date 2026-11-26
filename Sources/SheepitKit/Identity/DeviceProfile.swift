@@ -192,8 +192,24 @@ enum DeviceProfile {
         #endif
     }
 
+    /// Test seam: stands in for `Bundle.main.infoDictionary`, which under `swift test` is the
+    /// xctest host's and carries no `CFBundleShortVersionString` / `CFBundleVersion`. Always nil
+    /// in a shipped app. Tests set it and restore nil in `tearDown`.
+    nonisolated(unsafe) static var infoDictionaryOverride: [String: String]?
+
+    private static func bundleInfoString(_ key: String) -> String? {
+        if let infoDictionaryOverride { return infoDictionaryOverride[key] }
+        return realBundleInfoString(key)
+    }
+
+    /// The real bundle, never the seam: what `TrackSnapshot`'s process-wide cache must hold, so a
+    /// test that sets the override first cannot freeze its values into it for later tests.
+    static func realBundleInfoString(_ key: String) -> String? {
+        Bundle.main.infoDictionary?[key] as? String
+    }
+
     static func appVersion() -> String? {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        bundleInfoString("CFBundleShortVersionString")
     }
 
     /// The app version every stream sends: `SheepitConfig.appVersion` when the host set it,
@@ -223,7 +239,12 @@ enum DeviceProfile {
     /// `CFBundleVersion`, bounded like `wireAppVersion(override:)` and for the same reason
     /// (`build_number[64]` in the crash context).
     static func wireBuildNumber() -> String? {
-        hostOverride(buildNumber()).map { boundedForAllStreams($0) }
+        wireBuildNumber(raw: buildNumber())
+    }
+
+    /// The seam behind `wireBuildNumber()`: an empty `CFBundleVersion` is absent, not `""`.
+    static func wireBuildNumber(raw: String?) -> String? {
+        hostOverride(raw).map { boundedForAllStreams($0) }
     }
 
     /// Size of the crash context's `app_version` / `build_number` C arrays, minus the NUL.
@@ -284,7 +305,7 @@ enum DeviceProfile {
     }
 
     static func buildNumber() -> String? {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        bundleInfoString("CFBundleVersion")
     }
 
     /// IANA timezone identifier (e.g. `"America/Argentina/Buenos_Aires"`). Every other

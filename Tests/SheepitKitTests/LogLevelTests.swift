@@ -19,7 +19,7 @@ final class LogLevelTests: IsolatedTestCase {
         for m in message { XCTAssertFalse(SheepitLogLevel.off.allows(m)) }
     }
 
-    func testDebugTrueMapsToDebugAndMoreVerboseWins() {
+    func testExplicitLevelBeatsDebugFlagAndDebugTrueDefaultsToDebug() {
         XCTAssertEqual(SheepitLogLevel.effective(logLevel: nil, debug: true), .debug)
         XCTAssertEqual(SheepitLogLevel.effective(logLevel: .off, debug: true), .off)
         XCTAssertEqual(SheepitLogLevel.effective(logLevel: .error, debug: true), .error)
@@ -71,12 +71,42 @@ final class LogLevelTests: IsolatedTestCase {
         }
     }
 
-    func testNearMissKeyWarnsAndKeepsWarning() {
+    func testNearMissKeyWarnsAndLeavesLevelUnsetSoDefaultApplies() {
         var c = SheepitConfig(infoDictionary: ["SheepitAPIKey": "k", "SheepitLoglevel": "off"])
         c.environment = "staging"
         XCTAssertNil(c.logLevel)
         XCTAssertEqual(c.activeInfoPlistWarnings.count, 1)
         XCTAssertTrue(c.activeInfoPlistWarnings[0].contains("SheepitLoglevel"))
+    }
+
+    func testNearMissKeyResolvesToWarningOrDebugDependingOnDebugFlag() {
+        let c = SheepitConfig(infoDictionary: ["SheepitAPIKey": "k", "SheepitLoglevel": "off"])
+        XCTAssertEqual(SheepitLogLevel.effective(logLevel: c.logLevel, debug: false), .warning)
+        XCTAssertEqual(SheepitLogLevel.effective(logLevel: c.logLevel, debug: true), .debug)
+    }
+
+    /// A level set in code makes a bad or misspelled Info.plist level moot: no warning about it.
+    func testLogLevelSetInCodeSuppressesTheInfoPlistLogLevelWarnings() {
+        for plist in [["SheepitLogLevel": "loud"], ["SheepitLoglevel": "off"]] {
+            var c = SheepitConfig(infoDictionary: ["SheepitAPIKey": "k"].merging(plist) { a, _ in a })
+            XCTAssertEqual(c.activeInfoPlistWarnings.count, 1, "unset in code: still warns")
+            c.logLevel = .info
+            XCTAssertTrue(c.activeInfoPlistWarnings.isEmpty, "set in code: \(plist)")
+        }
+    }
+
+    func testOnlyStaticKeyReasonsAreLoggedPublicly() {
+        let hex = String(repeating: "a", count: 64)
+        let reasons = [
+            SheepitClient.create(config: SheepitConfig(apiKey: "nope", apiUrl: "https://stub.invalid")),
+            SheepitClient.create(config: SheepitConfig(apiKey: "lp_dev_xxx_\(hex)", apiUrl: "https://stub.invalid")),
+            SheepitClient.create(config: SheepitConfig(apiKey: "lp_sec_xxx_\(hex)", apiUrl: "https://stub.invalid")),
+        ].compactMap(\.inertReason)
+        XCTAssertEqual(reasons.count, 3)
+        for reason in reasons { XCTAssertEqual(SheepitClient.publiclyLoggableInertReason(reason), reason) }
+        let urlReason = SheepitClient.apiURLRejectionReason(for: "https://host.example/?token=s3cret")
+        XCTAssertNotNil(urlReason)
+        XCTAssertNil(SheepitClient.publiclyLoggableInertReason(urlReason ?? ""), "echoes the URL")
     }
 
     func testEnvironmentVariantWarningStillProductionOnly() {

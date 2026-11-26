@@ -588,11 +588,15 @@ actor ConfigSync {
                     // left on disk is the previous response's, not this one's; the live token is
                     // still taken from memory (`onConfig` below).
                     //
-                    // Skipping relies on an invariant server-side: assignment tokens never expire and
-                    // assignment sets are keyed by content hash
-                    // (`apps/api/src/lib/assignment-tokens/repository.ts`, reuse by content), so the
-                    // older token left on disk still resolves to the same set. If tokens ever gain an
-                    // expiry, this skip must be bounded (a maximum age since the last body write).
+                    // Skipping relies on two server-side facts. The token carries no timestamp or
+                    // expiry (`at1.<kid>.<AES-GCM of the set UUID>`, `assignment-tokens/crypto.ts`),
+                    // and a set is immutable and keyed by content hash (`repository.ts`, reuse by
+                    // content), so the older token still names the same set. It is NOT valid
+                    // forever: it stops resolving if its `kid` leaves the keyring (`keyring.ts`)
+                    // or the set row is erased (`erase.ts`: identity erase, project deletion), and
+                    // this skip would then keep the dead token until the next body change. The API
+                    // has no age-based retention of `assignment_sets`. If an expiry or retention is
+                    // ever added, this skip must be bounded (a maximum age since the last body write).
                     let storedLabel = storage.data(forKey: StorageKeys.sdkConfigFetchedUnder)
                         .flatMap { try? JSONDecoder().decode(ServerHeldUser.self, from: $0) }
                     if previousFingerprint == fingerprint,

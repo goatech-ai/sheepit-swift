@@ -40,22 +40,19 @@ final class PendingFeedbackStore: @unchecked Sendable {
         self.baseDirectory = baseDirectory
     }
 
-    /// `<Application Support>/ai.goatech.sdk/feedback`, or a per-run temp directory when XCTest is
-    /// loaded (same reasoning as `PendingCrashStore.defaultDirectory()`: no test may read or send
-    /// a developer's real queue). The scope subdirectory is appended by the caller.
+    /// Test seam, same contract as `PendingCrashStore.directoryOverride`: set only by SheepitKit's
+    /// own test target; nil in shipped code, so a host app's tests keep the production queue.
+    nonisolated(unsafe) static var baseDirectoryOverride: URL?
+
+    /// `baseDirectoryOverride`, or `<Application Support>/ai.goatech.sdk/feedback`. The scope
+    /// subdirectory is appended by the caller.
     static func defaultBaseDirectory() -> URL {
-        guard NSClassFromString("XCTestCase") != nil else {
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? FileManager.default.temporaryDirectory
-            return base.appendingPathComponent("ai.goatech.sdk/feedback", isDirectory: true)
-        }
-        return FileManager.default.temporaryDirectory.appendingPathComponent(
-            "ai.goatech.sdk-xctest-\(ProcessInfo.processInfo.processIdentifier)-\(xctestRunID)/feedback",
-            isDirectory: true
-        )
+        if let override = baseDirectoryOverride { return override }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("ai.goatech.sdk/feedback", isDirectory: true)
     }
 
-    private static let xctestRunID = UUID().uuidString
     static let notBeforeFile = "not-before"
     private static let payloadFile = "payload.json"
 

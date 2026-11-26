@@ -120,14 +120,31 @@ struct TrackSnapshot: Codable, Sendable, Equatable {
     ///   `CFBundleShortVersionString` here exactly as in `DeviceProfile.wireAppVersion(override:)`,
     ///   the resolver crashes, perf and registration use — one build, one version.
     static func capture(appVersion: String?) -> TrackSnapshot {
+        // With the test seam set, read through it live; the cache below always holds the real bundle.
+        let seamed = DeviceProfile.infoDictionaryOverride != nil
+        return capture(
+            appVersion: appVersion,
+            rawBuild: seamed ? DeviceProfile.buildNumber() : processInvariant.appBuild,
+            bundleVersion: seamed ? DeviceProfile.appVersion() : processInvariant.appVersion
+        )
+    }
+
+    /// `rawBuild` is the bundle's `CFBundleVersion` as read; it goes through
+    /// `DeviceProfile.wireBuildNumber(raw:)` so an empty one is absent here exactly as on every
+    /// other stream. Separate from `capture(appVersion:)` so a test can feed it a raw value.
+    static func capture(appVersion: String?, rawBuild: String?) -> TrackSnapshot {
+        capture(appVersion: appVersion, rawBuild: rawBuild, bundleVersion: processInvariant.appVersion)
+    }
+
+    private static func capture(appVersion: String?, rawBuild: String?, bundleVersion: String?) -> TrackSnapshot {
         let invariant = processInvariant
         // Bounded like every other stream (`DeviceProfile.boundedForAllStreams`): 64 UTF-16
         // units for `ingestContextSchema.app.version`/`build`, and the crash buffer's 63 UTF-8
         // bytes so a crash carries the same string.
         return TrackSnapshot(
-            appVersion: (DeviceProfile.hostOverride(appVersion) ?? invariant.appVersion)
+            appVersion: (DeviceProfile.hostOverride(appVersion) ?? bundleVersion)
                 .map { DeviceProfile.boundedForAllStreams($0) },
-            appBuild: invariant.appBuild.map { DeviceProfile.boundedForAllStreams($0) },
+            appBuild: DeviceProfile.wireBuildNumber(raw: rawBuild),
             appNamespace: invariant.appNamespace,
             buildChannel: invariant.buildChannel,
             deviceModel: invariant.deviceModel,
@@ -151,8 +168,8 @@ struct TrackSnapshot: Codable, Sendable, Equatable {
     /// Bundle, hardware and OS do not change under a running process, so they are
     /// computed once instead of on every `track()` (`deviceModel()` is two sysctl calls).
     private static let processInvariant = TrackSnapshot(
-        appVersion: DeviceProfile.appVersion(),
-        appBuild: DeviceProfile.buildNumber(),
+        appVersion: DeviceProfile.realBundleInfoString("CFBundleShortVersionString"),
+        appBuild: DeviceProfile.realBundleInfoString("CFBundleVersion"),
         appNamespace: Bundle.main.bundleIdentifier,
         buildChannel: DeviceProfile.buildChannel(),
         deviceModel: DeviceProfile.deviceModel(),

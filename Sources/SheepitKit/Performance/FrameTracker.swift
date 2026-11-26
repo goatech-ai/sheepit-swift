@@ -20,6 +20,8 @@ final class FrameTracker: @unchecked Sendable {
     private var windowEpoch: UInt64
     private let epoch: IdentityEpoch
     private let lock = NSLock()
+    /// Test seam: runs between the sample and `lock`, where an identity switch used to slip through.
+    var testHookBeforeLock: (() -> Void)?
 
     #if canImport(UIKit)
     private var displayLink: CADisplayLink?
@@ -68,21 +70,27 @@ final class FrameTracker: @unchecked Sendable {
 
     /// Report a summary metric of current frame stats.
     func reportSummary() {
-        // Sampled outside `lock`: it takes other locks. Epoch FIRST, then the sample: a sample that a
-        // reset overtook may still name the old identity, so it is not used (the next report catches up).
+        // Sampled outside `lock`: it takes other locks. The window the sample was taken in is
+        // compared to the tracker's window INSIDE the lock, after `rollLocked()`: a switch that lands
+        // between the sample and the lock would otherwise store user a's context on user b's window.
         let sampledWindow = epoch.window
         let sampled = captureContext()
-        let live = epoch.window == sampledWindow ? sampled : nil
+        testHookBeforeLock?()
         lock.lock()
         rollLocked()
+        let live = windowEpoch == sampledWindow ? sampled : nil
         let counts = (total, slow, frozen)
         var context = summaryContext
         if summaryNeedsCapture {
             // A window that restarted and has seen no frame has nothing to say, least of all under a new identity.
             if total == 0 { lock.unlock(); return }
-            summaryContext = live
-            summaryNeedsCapture = false
-            context = live
+            // No usable sample (overtaken by a roll, or contended): the window ships explicitly anonymized
+            // (never nil, which the monitor would backfill with the live identity and receipt) and is
+            // sampled again at the next report.
+            let usable = live?.deviceId != nil
+            summaryContext = usable ? live : nil
+            summaryNeedsCapture = !usable
+            context = usable ? live : PerfBatchContext.anonymous(from: sampled)
         } else if let held = summaryContext, let live, !held.sameIdentity(as: live) {
             // The counts belong to the window `held` opened, which is not the live identity's: they ship
             // with no user, device or receipt, and the window restarts for whoever is live.
@@ -99,7 +107,7 @@ final class FrameTracker: @unchecked Sendable {
             statusCode: nil,
             isError: counts.1 > 0 || counts.2 > 0,
             timestamp: ISO8601DateFormatter().string(from: Date()),
-            context: context
+            context: context ?? PerfBatchContext.anonymous(from: nil)
         ))
     }
 

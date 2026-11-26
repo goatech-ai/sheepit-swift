@@ -189,13 +189,15 @@ sheepit_image_scan_t sheepit_internal_capture_images(sheepit_binary_image_list_t
     list->image_count = 0;
     uintptr_t max_end = 0;
 
-    uint32_t count = _dyld_image_count();
+    // The snapshot was taken outside the handler: dyld's own accessors can take its lock.
+    uint32_t count = sheepit_internal_snapshot_extent();
     for (uint32_t i = 0; i < count; i++) {
-        const char *name = _dyld_get_image_name(i);
-        const struct mach_header *header = _dyld_get_image_header(i);
-        if (!name || !header) continue;
+        const char *name = NULL;
+        const struct mach_header *header = NULL;
+        if (!sheepit_internal_snapshot_get(i, &name, &header) || !name || !header) continue;
         add_image(list, supp, name, header, &max_end, &scan);
     }
+    if (sheepit_internal_snapshot_overflowed()) scan.truncated = true;
 
     // dyld is not in its own image list, yet every main-thread stack ends in its `start`;
     // without it that frame matched no image and was dropped from every report.

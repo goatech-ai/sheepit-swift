@@ -9,6 +9,10 @@ final class StartupTracker: @unchecked Sendable {
     private let captureContext: @Sendable () -> PerfBatchContext?
     private let epoch: IdentityEpoch
     private let lock = NSLock()
+    /// Test seam: runs between the sample and `lock`, where an identity switch used to slip through.
+    var testHookBeforeLock: (() -> Void)?
+    /// Test seam: runs right after the single read of the window under `lock`.
+    var testHookAfterWindowRead: (() -> Void)?
     private var coldStartRecorded = false
     private var warmStartBegin: TimeInterval?
     private var coldContext: PerfBatchContext?
@@ -37,17 +41,25 @@ final class StartupTracker: @unchecked Sendable {
     /// Call when the first frame is rendered after launch or foregrounding.
     func markFirstFrame() {
         let now = ProcessInfo.processInfo.systemUptime
-        // Epoch first, then the sample; a sample a reset overtook is not used.
+        // The sample's window is compared to the epoch INSIDE the lock: a switch between the sample
+        // and the lock would otherwise store the previous user's context as the new cold context.
         let sampledWindow = epoch.window
         let sampled = captureContext()
-        let live = epoch.window == sampledWindow ? sampled : nil
+        testHookBeforeLock?()
         lock.lock()
-        let epochMoved = epoch.window != seenEpoch
+        // One read of the window for every decision below: it sits behind another lock, so a switch
+        // between two reads would split them.
+        let window = epoch.window
+        testHookAfterWindowRead?()
+        let live = window == sampledWindow ? sampled : nil
+        let epochMoved = window != seenEpoch
         if epochMoved {
-            seenEpoch = epoch.window
+            seenEpoch = window
             warmStartBegin = nil
             warmContext = nil
-            if !coldStartRecorded { coldContext = live }
+            // A sample that does not belong to this window ships the start anonymized, not nil
+            // (the monitor backfills nil with the live identity and receipt).
+            if !coldStartRecorded { coldContext = live?.deviceId != nil ? live : PerfBatchContext.anonymous(from: sampled) }
         }
 
         if let warmStart = warmStartBegin {
@@ -68,7 +80,7 @@ final class StartupTracker: @unchecked Sendable {
                 statusCode: nil,
                 isError: false,
                 timestamp: ISO8601DateFormatter().string(from: Date()),
-                context: context
+                context: context ?? PerfBatchContext.anonymous(from: nil)
             ))
             return
         }
@@ -77,7 +89,7 @@ final class StartupTracker: @unchecked Sendable {
         coldStartRecorded = true
         let duration = (now - processStartTime) * 1000
         _coldStartMs = duration
-        let context = coldContext
+        let context = coldContext ?? PerfBatchContext.anonymous(from: nil)
         lock.unlock()
         onMetric(PerformanceMetric(
             metricType: "startup",
@@ -95,11 +107,15 @@ final class StartupTracker: @unchecked Sendable {
         let started = ProcessInfo.processInfo.systemUptime
         let sampledWindow = epoch.window
         let sampled = captureContext()
-        // A sample a reset overtook names the old identity: keep only the measurement.
-        let context = epoch.window == sampledWindow ? sampled : sampled?.anonymized()
+        testHookBeforeLock?()
         lock.lock()
-        if epoch.window != seenEpoch {
-            seenEpoch = epoch.window
+        // A sample a reset overtook names the old identity: keep only the measurement. Checked under
+        // the lock so a switch between the sample and the lock is caught too, with one read of the window.
+        let window = epoch.window
+        testHookAfterWindowRead?()
+        let context = window == sampledWindow ? sampled : sampled?.anonymized()
+        if window != seenEpoch {
+            seenEpoch = window
             if !coldStartRecorded { coldContext = context }
         }
         warmStartBegin = started

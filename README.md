@@ -17,17 +17,17 @@ Web and backend get flags and experiments from the Sheepit SDKs, and native apps
 
 ## Install
 
-Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.13.0`), mirrored from the monorepo by CI.
+Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.13.1`), mirrored from the monorepo by CI.
 
 ### Xcode
 
-**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.13.0`.
+**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.13.1`.
 
-> 🔴 **Choose "Exact Version" `0.13.0`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
-> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.13.0` and
+> 🔴 **Choose "Exact Version" `0.13.1`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
+> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.13.1` and
 > export a different product name (`SheepitSDK`, not `SheepitKit`). Semver ranks them higher,
 > so Xcode pre-fills its default rule from `1.0.1` and resolves the wrong release. Pin
-> `exact: "0.13.0"` and upgrade deliberately. See the CHANGELOG's "Version policy".
+> `exact: "0.13.1"` and upgrade deliberately. See the CHANGELOG's "Version policy".
 
 > 🔴 **Set `apiUrl` (or `SheepitAPIURL`) and the publishable key once, and never edit them.**
 > Device ids are stored per `[apiUrl, environment, apiKey]`, hashed over the raw strings
@@ -62,7 +62,7 @@ XCTAssertFalse(config.isUsingDefaultHost)           // self-hosted installs only
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.13.0"),
+  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.13.1"),
 ]
 ```
 
@@ -245,7 +245,7 @@ No path segment may contain `//` either: everything after it is cut off, and She
 
 Optional: `SheepitLogLevel` (String: `off`, `error`, `warning`, `info` or `debug`, case-insensitive; `none` is an alias of `off`) sets `logLevel` from Info.plist; an unrecognised value, or a variant key name such as `SheepitLoglevel`, warns (in every environment) and leaves `logLevel` unset (`warning`, or `debug` if `debug` is on).
 
-Key names are case-sensitive. A variant that differs only in case, spaces or punctuation (`SheepitAPIUrl`, `SHEEPIT_API_URL`) is reported rather than ignored: for `SheepitAPIKey` and `SheepitAPIURL` the client is inert, for `SheepitEnvironment` it warns and uses `"production"`, and for `SheepitLogLevel` it warns and uses `warning`. If your project already has an Info.plist file, add the same entries to it instead:
+Key names are case-sensitive. A variant that differs only in case, spaces or punctuation (`SheepitAPIUrl`, `SHEEPIT_API_URL`) is reported rather than ignored: for `SheepitAPIKey` and `SheepitAPIURL` the client is inert, for `SheepitEnvironment` it warns and uses `"production"`, and for `SheepitLogLevel` it warns and leaves the level unset, so the `debug`-derived default applies. If your project already has an Info.plist file, add the same entries to it instead:
 
 ```xml
 <key>SheepitAPIKey</key>
@@ -324,7 +324,7 @@ config.logLevel = .off
 
 **Crash capture is ON by default**; performance monitoring is OFF by default. Both are configured through `SheepitConfig` (`crashes:` / `performance:`).
 
-A crash is uploaded on the next launch. If that upload fails for a reason a retry can fix, the report is kept and retried on each later launch. Only a 5xx counts as an attempt, and 5 counted attempts drop it; offline, timeouts, the daily cap's 402, a 429 and a 401/403/404 from a key, proxy or firewall do not count and are bounded by age alone (7 days), so a crash waits out a misconfigured proxy. Each launch makes one HTTP attempt per report. A 400, 413 or 422 drops it at once. At most 5 reports wait at a time. When XCTest is loaded in the process — your unit tests, including ones hosted in your app — the retry queue lives in a temporary directory unique to that run, so a test run never uploads or clears a real queue. The live crash file is not moved, so an app-hosted test run adopts a crash left over from before it into that temporary queue, and the report is lost if the run cannot upload it. To see a crash reported, reproduce it outside a test run. Every decision emits a `transport.crash_upload` diagnostic whose `data["outcome"]` is `uploaded`, `retained_for_retry`, `dropped_non_retryable`, `dropped_retry_exhausted`, `dropped_queue_full`, `dropped_unreadable` or `dropped_unretainable`.
+A crash is uploaded on the next launch. If that upload fails for a reason a retry can fix, the report is kept and retried on each later launch. Only a 5xx counts as an attempt, and 5 counted attempts drop it; offline, timeouts, the daily cap's 402, a 429 and a 401/403/404 from a key, proxy or firewall do not count and are bounded by age alone (7 days), so a crash waits out a misconfigured proxy. Each launch makes one HTTP attempt per report. A 400, 413 or 422 drops it at once. At most 5 reports wait at a time. A host app's own test run (unit tests hosted in your app, snapshot tests) uses the same production queue as a real launch: it can upload and clear real pending reports, and a crash left over from before it is adopted and sent by that run. SheepitKit's own tests isolate their storage through an internal seam, not by detecting XCTest. To leave the real queues untouched, don't start SheepitKit in that test run. Disabling crash capture (`crashes: CrashConfig(enabled: false)`) stops capture and upload, but launch still prunes expired crash reports (the same ones a normal launch drops) and drains the feedback queue. A test API URL does not isolate the crash queue: it is a local directory not scoped by URL, and a test server's 200, 400, 413 or 422 deletes the real report. The feedback queue is scoped by API URL. Every decision emits a `transport.crash_upload` diagnostic whose `data["outcome"]` is `uploaded`, `retained_for_retry`, `dropped_non_retryable`, `dropped_retry_exhausted`, `dropped_queue_full`, `dropped_unreadable` or `dropped_unretainable`.
 
 A crash report carries, besides the stack: the flag values your app was running with (remote values with any allowed debug override), the variant of each experiment the device was in, and the crash's own message text — for a Swift runtime failure, the runtime's `Fatal error: …` line (which interpolates whatever your `fatalError`, `precondition` or `assert` message contains), and for `abort()`, the reason libsystem recorded. That text is read only from your app's executable and from Apple's own copies (in the system's shared cache) of the Swift runtime, Swift concurrency, `libsystem`, `libc++abi`, `libobjc` and `libdispatch` — never from another library, including a bundled library with one of those names. Treat what you put in those messages and flag values as crash content: it is uploaded with the report. Breadcrumbs (`CrashConfig.breadcrumbCapacity`, at most 32), available memory and the screen name ride along as well. A `track` breadcrumb is the event name plus at most two values: a flag's key and value, an experiment's key and variant, or the scrubbed path (origin, query and identifier-like segments removed); a screen reads `$screen: <your screen label>` then the path. No other event property is copied (a custom event carries its path only), and each value is cut to 64 bytes (the `$screen` label is verbatim, bounded only by the 255-byte message). Available memory is sent as measured, including 0 MB from a current build, and is left out where the process cannot report it (macOS, Mac Catalyst, an iOS app on a Mac, app extensions) or when the crash was captured by an older build.
 

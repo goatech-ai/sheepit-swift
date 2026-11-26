@@ -13,6 +13,11 @@ enum StorageIsolation {
         // The pid alone recycles; the UUID keeps a later run from inheriting an earlier one's state.
         let name = "\(prefix)\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString)"
         SDKStorageSuite.name = name
+        // Keeps every client built without an injected directory off the developer's real queues.
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ai.goatech.sdk-xctest-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)", isDirectory: true)
+        PendingCrashStore.directoryOverride = root.appendingPathComponent("crashes/pending", isDirectory: true)
+        PendingFeedbackStore.baseDirectoryOverride = root.appendingPathComponent("feedback", isDirectory: true)
         // `testBundleDidFinish` is not delivered to an observer registered mid-run under `swift test`
         // (measured: the plist survived), so the process exit does the removal.
         sweepDead()

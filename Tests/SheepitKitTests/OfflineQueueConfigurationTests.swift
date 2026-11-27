@@ -108,7 +108,7 @@ final class OfflineQueueConfigurationTests: IsolatedTestCase {
         // Disk takes the oldest 100 (its capacity); the other 50 go back to memory. Nothing is
         // dropped: a failed flush must not evict past the offline capacity (0.11.0 retention).
         XCTAssertEqual(client.status().offlineQueueDepth, 100)
-        XCTAssertEqual(client.status().queueDepth, 51, "150 tracked + the automatic $session_start")
+        XCTAssertEqual(client.queuedDepthExcludingConfigApplied(), 51, "150 tracked + the automatic $session_start")
         let defaults = UserDefaults(suiteName: SharedSDKStorage.suite)
         let data = defaults?.data(forKey: SharedSDKStorage.key(StorageKeys.offlineQueue, for: config(capacity: 100)))
         let kept = data.flatMap { try? JSONDecoder().decode([EnrichedEvent].self, from: $0) }
@@ -128,7 +128,7 @@ final class OfflineQueueConfigurationTests: IsolatedTestCase {
 
         await client.flush()
 
-        XCTAssertEqual(client.status().offlineQueueDepth + client.status().queueDepth, 1000, "nothing dropped")
+        XCTAssertEqual(client.status().offlineQueueDepth + client.queuedDepthExcludingConfigApplied(), 1000, "nothing dropped")
         XCTAssertEqual(client.status().offlineQueueDepth, 500)
     }
 

@@ -544,6 +544,11 @@ public final class SheepitClient: @unchecked Sendable {
         beginWork()
     }
 
+    /// Test-only seam: the names `track()` has queued, left in place.
+    internal func queuedEventNamesForTesting() -> [String] {
+        queue.names()
+    }
+
     /// Test-only seam: take every event `track()` has queued, as it would go on the wire.
     internal func drainQueuedEventsForTesting() -> [EnrichedEvent] {
         queue.drain()
@@ -1152,6 +1157,15 @@ public final class SheepitClient: @unchecked Sendable {
         track(eventName, properties: properties, decidedAssignments: nil, hasOwnBreadcrumb: true)
     }
 
+    /// `$config_applied`: a config version just reached memory. Stamped with the moment it was
+    /// applied (not the flush), so the server's apply latency is `timestamp - published_at`.
+    /// Returns whether the event was queued: `false` (a destroyed client) tells `ConfigSync` not to
+    /// record the version as reported.
+    internal func trackConfigApplied(version: String, source: ConfigAppliedSource, at appliedAt: Date) -> Bool {
+        track("$config_applied", properties: ["config_version": version, "source": source.rawValue],
+              decidedAssignments: nil, appliedAt: appliedAt)
+    }
+
     /// Queues a finished session's `$session_end`: its own session id, and its last activity as
     /// the timestamp, not the moment it is noticed.
     private func trackSessionEnd(_ ended: EndedSession) {
@@ -1168,15 +1182,18 @@ public final class SheepitClient: @unchecked Sendable {
     ///     (`flag()` / `experiment()`); `nil` captures the current one.
     ///   - exposure: what an exposure reports, so a marked one does not spend the exposure dedup
     ///     (`ExperimentManager.receipt`).
+    /// - Returns: whether the event reached the queue; `false` for a destroyed client or an invalid name.
+    @discardableResult
     private func track(
         _ eventName: String,
         properties: [String: Any]?,
         decidedAssignments: ExperimentAssignmentSet?,
         exposure: DecidedExposure? = nil,
         endedSession: EndedSession? = nil,
-        hasOwnBreadcrumb: Bool = false
-    ) {
-        guard !destroyedFlag.value else { return }
+        hasOwnBreadcrumb: Bool = false,
+        appliedAt: Date? = nil
+    ) -> Bool {
+        guard !destroyedFlag.value else { return false }
 
         guard let name = validateEventName(eventName) else {
             log.error("track() called with an empty event name — event dropped")
@@ -1186,7 +1203,7 @@ public final class SheepitClient: @unchecked Sendable {
                 code: "transport.invalid_event_name",
                 message: "Event name must not be empty or whitespace-only; event was dropped"
             )
-            return
+            return false
         }
 
         // Close an aged-out session before this event joins it. This is the
@@ -1231,7 +1248,7 @@ public final class SheepitClient: @unchecked Sendable {
             // `Transport.context(for:)` for the calendar-extension case that exceeds it.
             locale: DeviceProfile.bounded(ctx.locale, 16),
             timezone: ctx.timezone,
-            timestamp: SheepitClient.formatEventTimestamp(endedSession?.endedAt ?? Date()),
+            timestamp: SheepitClient.formatEventTimestamp(endedSession?.endedAt ?? appliedAt ?? Date()),
             // Frozen HERE, not read at flush: an event that waits in the offline queue
             // across an app update or a region change must still describe the app and
             // device that produced it (PILOT_CORRECTNESS_DESIGN.md §2.2).
@@ -1254,6 +1271,7 @@ public final class SheepitClient: @unchecked Sendable {
         // reported before the host's `onEvent` runs; both are host callbacks, outside every SDK lock.
         experimentManager.reportIdentityChange(receipt, set: receiptSet, eventUserId: ctx.userId)
         config.onEvent?(name, properties)
+        return true
     }
 
     /// The running app and device, except that a `$session_end` carries the version and build its
@@ -2143,6 +2161,9 @@ public final class SheepitClient: @unchecked Sendable {
             storage.removeObject(forKey: StorageKeys.sdkConfigCachedAt)
             storage.removeObject(forKey: StorageKeys.sdkConfigFetchedUnder)
             storage.removeObject(forKey: StorageKeys.sdkConfigResolvedFor)
+            // Only a rotation puts the client on a device the server has not seen apply anything;
+            // a kept device already reported its version, and the server counts once per device.
+            if rotateDevice { storage.removeObject(forKey: StorageKeys.sdkConfigAppliedVersion) }
             configFreshness.clear()
             provisionalConfigApplied.value = false
         }
@@ -2680,6 +2701,10 @@ public final class SheepitClient: @unchecked Sendable {
         // (`adoptLaunchRegistration`). Its answer landing before this line needs a full round trip
         // inside a few synchronous calls; if it does, the label it writes is true of the row (no
         // user), never another user's.
+        // Wired just before it, so the launch apply reports too. Weak: the client owns `configSync`.
+        configSync.setVersionSink { [weak self] version, source, appliedAt in
+            self?.trackConfigApplied(version: version, source: source, at: appliedAt) ?? false
+        }
         configSync.applyLaunchCache(deviceId: context.deviceId)
 
         if let userId = launchUserId {

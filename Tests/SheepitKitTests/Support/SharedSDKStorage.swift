@@ -17,7 +17,7 @@ enum SharedSDKStorage {
 
     static let keys: [String] = [
         StorageKeys.deviceId, StorageKeys.anonymousId, StorageKeys.identity, StorageKeys.sdkConfig,
-        StorageKeys.sdkConfigCachedAt, StorageKeys.sdkConfigFetchedUnder, StorageKeys.sdkConfigResolvedFor, StorageKeys.serverHeldUser,
+        StorageKeys.sdkConfigCachedAt, StorageKeys.sdkConfigFetchedUnder, StorageKeys.sdkConfigResolvedFor, StorageKeys.sdkConfigAppliedVersion, StorageKeys.serverHeldUser,
         StorageKeys.offlineQueue, StorageKeys.sessionId, StorageKeys.sessionLastSeen, StorageKeys.sessionStartedAt, StorageKeys.sessionEndedId, StorageKeys.sessionAppVersion, StorageKeys.sessionAppBuild,
         StorageKeys.experimentAssignments, StorageKeys.deviceRegistered, StorageKeys.deviceBindAttempted,
         StorageKeys.deviceRegisteredAppVersion, StorageKeys.deviceRegistrationBackoff,

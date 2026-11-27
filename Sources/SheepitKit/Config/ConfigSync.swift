@@ -20,6 +20,12 @@ enum ConfigApplyOrigin: Sendable, Equatable {
     case provisional
 }
 
+/// The `source` of a `$config_applied` event; the raw values are the wire contract.
+enum ConfigAppliedSource: String, Sendable {
+    case network
+    case launchCache = "launch_cache"
+}
+
 /// Counts `/v1/config` fetches as they START. Readable outside the actor, so a caller can record
 /// "fetches started so far" and later tell a fetch that began after that point.
 final class ConfigFetchCounter: @unchecked Sendable {
@@ -213,6 +219,32 @@ actor ConfigSync {
     /// holds; nil when no hold is on. Taken inside `resetGate`.
     private let persistHold = OSAllocatedUnfairLock<PersistHold?>(initialState: nil)
     private let diagnostics: DiagnosticBus?
+    typealias VersionSink = @Sendable (String, ConfigAppliedSource, Date) -> Bool
+    private struct SinkState {
+        var sink: VersionSink?
+        /// The newest apply that found no sink yet, reported when `setVersionSink` runs.
+        var pending: (version: String, source: ConfigAppliedSource, at: Date, resetToken: UInt64)?
+    }
+    /// Both in one lock, so an apply cannot read "no sink" after `setVersionSink` looked for a pending one.
+    private let sinkState = OSAllocatedUnfairLock(initialState: SinkState())
+    /// Receives `(config_version, source, appliedAt)` once per newly applied version, outside every
+    /// lock and gate (`noteApplied`), and answers whether it queued the event (`$config_applied`).
+    /// An apply that landed before this was set is reported now, not lost.
+    nonisolated func setVersionSink(_ sink: @escaping VersionSink) {
+        let pending = sinkState.withLock { state -> (version: String, source: ConfigAppliedSource, at: Date, resetToken: UInt64)? in
+            state.sink = sink
+            defer { state.pending = nil }
+            return state.pending
+        }
+        // The replay can interleave with a concurrent apply and overwrite the key with the older version.
+        if let pending {
+            noteApplied(version: pending.version, source: pending.source, at: pending.at, resetToken: pending.resetToken)
+        }
+    }
+
+    /// Serialises the read-compare-write of `StorageKeys.sdkConfigAppliedVersion`: the launch apply
+    /// runs on the caller's thread and a fetch on the actor.
+    private let appliedVersionLock = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     init(
         http: HTTPClient,
@@ -521,6 +553,7 @@ actor ConfigSync {
             let previousFingerprint = persistedFingerprint
             var newFingerprint: AppliedFingerprint?
             var cacheUnchanged = false
+            var appliedAt = now()
             let applied = resetGate.ifNotReset(since: resetTokenAtStart) {
                 // 🔴 Fetched for a device the client has since left (a C5 or identify-404
                 // replacement swapped in a fresh id; the swap does not move the reset gate):
@@ -540,6 +573,7 @@ actor ConfigSync {
                 // have seeded is superseded by this body's own (`adoptLaunchResolvedRecord()`).
                 launchCache.withLock { $0.claimed = true; $0.resolvedFor = nil }
                 let fetchedAt = now()
+                appliedAt = fetchedAt
                 // 🔴 After `identify()` moved from one known user to another
                 // (`dropPersistedCacheForUserChange(newUserId:)`), nothing is written to disk until
                 // a body fetched for a row known to hold the NEW user lands. Until then the row may
@@ -628,6 +662,7 @@ actor ConfigSync {
                 return
             }
             onApplied()
+            noteApplied(version: sdkConfig.configVersion, source: .network, at: appliedAt, resetToken: resetTokenAtStart)
 
             lastAppliedSequence = sequence
             // A real body applied: the replacement's defaults are moot (`applyErasedDefaults`).
@@ -935,7 +970,12 @@ actor ConfigSync {
     nonisolated func dropPersistedCacheForDeviceReplacement(freshId: String) {
         let token = resetGate.current
         resetGate.ifNotReset(since: token) {
+            // A body stamped for `freshId` was fetched by the fresh device, so its key is kept.
+            // Only the old device's body takes its key with it. One narrow window remains: a fresh
+            // fetch that has stamped `resolvedFor` but not yet reported (`noteApplied`) leaves the old
+            // device's key here (PENDING_WORK, $config_applied follow-ups).
             guard storage.string(forKey: StorageKeys.sdkConfigResolvedFor) != freshId else { return }
+            storage.removeObject(forKey: StorageKeys.sdkConfigAppliedVersion)
             removeStoredBody()
         }
     }
@@ -1050,9 +1090,57 @@ actor ConfigSync {
             )
         case let .applied(version, cachedAt, ageUnknown):
             onApplied()
+            noteApplied(version: version, source: .launchCache, at: nowDate, resetToken: resetTokenAtRead)
             reportLaunchApply(version: version, cachedAt: cachedAt, ageUnknown: ageUnknown, now: nowDate)
             diagnoseAssignmentReceipt(appliedReceipt)
         }
+    }
+
+    /// Reports a version the host now has applied, once. The last reported version is persisted, so
+    /// a relaunch on the same cached body, or a fetch of the version the launch cache already
+    /// applied, reports nothing: the server counts one apply per (device, version), and a repeat
+    /// per launch would only inflate the launch-cache count. A version the server cannot cast
+    /// (`^[0-9]{1,18}$`) is never sent. Nothing is stored while no one listens.
+    private nonisolated func noteApplied(version: String, source: ConfigAppliedSource, at: Date, resetToken: UInt64) {
+        guard Self.isReportableVersion(version) else { return }
+        // No sink yet: the report waits for it rather than being lost (the registration-triggered
+        // refetch can finish before `SheepitClient.init` wires it).
+        let sink: VersionSink? = sinkState.withLock { state in
+            if state.sink == nil { state.pending = (version, source, at, resetToken) }
+            return state.sink
+        }
+        guard let sink else { return }
+        // Queued FIRST, persisted AFTER: a death between the two re-reports the version on the next
+        // launch, which the server dedupes (earliest apply per device and version), whereas the
+        // other order would lose the sample. `inFlight` stops a concurrent caller (launch apply vs
+        // fetch) from reporting the same version while the sink runs outside the lock.
+        // The write is gated on the token the APPLY ran under (`resetToken`), not one read here: a
+        // rotating `reset()` clears the key inside the gate, and a reset anywhere after the apply
+        // (before this call, during the sink, or while it was pending) must win, or the old
+        // device's version would come back and the new device would skip its first apply.
+        // Lock order is fixed: `appliedVersionLock`, then the gate; nothing takes them the other way.
+        let fresh = appliedVersionLock.withLock { inFlight -> Bool in
+            guard inFlight != version,
+                  storage.string(forKey: StorageKeys.sdkConfigAppliedVersion) != version else { return false }
+            inFlight = version
+            return true
+        }
+        guard fresh else { return }
+        let queued = sink(version, source, at)
+        appliedVersionLock.withLock { inFlight in
+            // A refused event (a destroyed client) is not recorded as reported.
+            if queued {
+                _ = resetGate.ifNotReset(since: resetToken) {
+                    storage.set(version, forKey: StorageKeys.sdkConfigAppliedVersion)
+                }
+            }
+            inFlight = nil
+        }
+    }
+
+    /// The server accepts `config_version` only as 1 to 18 ASCII digits.
+    static func isReportableVersion(_ version: String) -> Bool {
+        (1...18).contains(version.utf8.count) && version.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
     }
 
     /// Raw malformed values reach this shared validation path after all apply locks are released.

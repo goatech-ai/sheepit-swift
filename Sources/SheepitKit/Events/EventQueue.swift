@@ -277,6 +277,13 @@ final class EventQueue: @unchecked Sendable {
         )
     }
 
+    /// The queued event names, oldest first, without removing anything. Test seam.
+    func names() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return events.map(\.eventName)
+    }
+
     func size() -> Int {
         lock.lock()
         defer { lock.unlock() }

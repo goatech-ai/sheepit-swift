@@ -403,7 +403,7 @@ struct FlagCondition: Codable, Sendable {
 struct ExperimentConfig: Codable, Sendable {
     let key: String
     let name: String
-    let status: String // draft, running, paused, completed
+    let status: String // draft, running, paused, completed, archived
     let trafficPct: Int
     let variants: [ExperimentVariant]
 

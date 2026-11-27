@@ -217,9 +217,10 @@ final class DeviceRegistrationContractTests: IsolatedTestCase {
         XCTAssertTrue(client.getRecentDiagnostics().contains { $0.code == "identity.identify_deferred" })
         XCTAssertEqual(client.status().userId, "user-in-window", "the app's label is kept for the later bind")
 
-        let before = client.status().queueDepth
+        // By name, not by depth: a config apply queues its own `$config_applied` at any moment.
         client.track("still_tracked")
-        XCTAssertEqual(client.status().queueDepth, before + 1, "track() is unaffected")
+        XCTAssertTrue(client.drainQueuedEventsForTesting().contains { $0.eventName == "still_tracked" },
+                      "track() is unaffected")
         XCTAssertEqual(client.flag("any_flag", default: .bool(true)).boolValue, true, "flags answer as usual")
     }
 

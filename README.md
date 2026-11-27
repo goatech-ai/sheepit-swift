@@ -17,17 +17,17 @@ Web and backend get flags and experiments from the Sheepit SDKs, and native apps
 
 ## Install
 
-Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.13.1`), mirrored from the monorepo by CI.
+Sheepit is developed in the Sheepit monorepo (`packages/sdk-swift`) and published to the public mirror repository [`goatech-ai/sheepit-swift`](https://github.com/goatech-ai/sheepit-swift), which is what Swift Package Manager resolves against. Every release tag on the mirror is a bare semver version (`0.13.2`), mirrored from the monorepo by CI.
 
 ### Xcode
 
-**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.13.1`.
+**File → Add Package Dependencies…** → enter `https://github.com/goatech-ai/sheepit-swift.git` → choose **Exact Version** and enter `0.13.2`.
 
-> 🔴 **Choose "Exact Version" `0.13.1`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
-> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.13.1` and
+> 🔴 **Choose "Exact Version" `0.13.2`. Do not accept Xcode's default "Up to Next Major", and do not use `from:`.**
+> The mirror also carries tags `1.0.0` and `1.0.1`. They are **older** code than `0.13.2` and
 > export a different product name (`SheepitSDK`, not `SheepitKit`). Semver ranks them higher,
 > so Xcode pre-fills its default rule from `1.0.1` and resolves the wrong release. Pin
-> `exact: "0.13.1"` and upgrade deliberately. See the CHANGELOG's "Version policy".
+> `exact: "0.13.2"` and upgrade deliberately. See the CHANGELOG's "Version policy".
 
 > 🔴 **Set `apiUrl` (or `SheepitAPIURL`) and the publishable key once, and never edit them.**
 > Device ids are stored per `[apiUrl, environment, apiKey]`, hashed over the raw strings
@@ -62,7 +62,7 @@ XCTAssertFalse(config.isUsingDefaultHost)           // self-hosted installs only
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.13.1"),
+  .package(url: "https://github.com/goatech-ai/sheepit-swift.git", exact: "0.13.2"),
 ]
 ```
 
@@ -443,6 +443,7 @@ The SDK maintains a session automatically. You do not need to call `track()` at 
 
 - A session ends after **30 minutes of inactivity**, where activity means an event. This matches the JS SDK.
 - **`$session_end`** (0.10.2) is emitted once per finished session, with `duration_ms`: the time from the session's start to its last activity (its last event, or the moment the app left the foreground). It carries the ended session's own `session_id` and is timestamped at that last activity. It is queued when the idle window is found to have elapsed: on the next event or foreground, or at the next launch if the process died first. It is _not_ sent when the app merely goes to the background, because coming back within 30 minutes continues the same session (as Amplitude and Mixpanel do); nothing waits on a background task, and an app that is never opened again reports its last session at its next launch. The event is stamped with the app version and build the session began under, not the running build. A session with no event reports the time to its last backgrounding; on macOS and watchOS (no background signal) it reports the time to its last event. `reset()` ends the outgoing session the same way; the session `reset()` opens has no `$session_start` and so no `$session_end`. An end older than the ingest retention window is rejected by the server.
+- `$config_applied` (0.13.2) is emitted once when a new config version is applied: `config_version` and `source` (`network` or `launch_cache`), timestamped at the apply. It measures how long a published config takes to reach a device. A 304, an unchanged poll or a relaunch on the same cached version emits nothing.
 - `$session_start` is emitted automatically when a launch opens a new session, and again when the app returns to the foreground after the idle window elapsed while it was suspended. It carries one property, `is_first_session` — `true` only for the device's very first session ever, so the install cohort is queryable without joining back to `$app_install`. Everything else (session id, device context) already rides on every event.
 - The session id is persisted, so relaunching within the window continues the same session rather than starting a new one.
 - `reset()` rotates the session id (as on web) but does **not** emit `$session_start` — a logout is not a new session.

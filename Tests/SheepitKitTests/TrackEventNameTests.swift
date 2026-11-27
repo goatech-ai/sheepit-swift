@@ -54,12 +54,12 @@ final class TrackEventNameTests: IsolatedTestCase {
         let sdk = makeClient(collecting: sink)
         // `start()` already queued its own `$session_start` on this fresh session — assert
         // against that baseline rather than an absolute 0, which #973 made incorrect.
-        let depthAfterStart = sdk.status().queueDepth
+        let depthAfterStart = sdk.queuedDepthExcludingConfigApplied()
 
         sdk.track("")
 
         XCTAssertEqual(
-            sdk.status().queueDepth, depthAfterStart,
+            sdk.queuedDepthExcludingConfigApplied(), depthAfterStart,
             "An empty event name must not be queued."
         )
         XCTAssertTrue(sink.codes.contains("transport.invalid_event_name"))
@@ -69,11 +69,11 @@ final class TrackEventNameTests: IsolatedTestCase {
     func testWhitespaceOnlyEventNameIsDroppedRatherThanCrashing() {
         let sink = EventSink()
         let sdk = makeClient(collecting: sink)
-        let depthAfterStart = sdk.status().queueDepth
+        let depthAfterStart = sdk.queuedDepthExcludingConfigApplied()
 
         sdk.track("   \n\t  ")
 
-        XCTAssertEqual(sdk.status().queueDepth, depthAfterStart)
+        XCTAssertEqual(sdk.queuedDepthExcludingConfigApplied(), depthAfterStart)
         XCTAssertTrue(sink.codes.contains("transport.invalid_event_name"))
         sdk.destroy()
     }
@@ -81,11 +81,11 @@ final class TrackEventNameTests: IsolatedTestCase {
     func testNonEmptyEventNameStillQueuesNormally() {
         let sink = EventSink()
         let sdk = makeClient(collecting: sink)
-        let depthAfterStart = sdk.status().queueDepth
+        let depthAfterStart = sdk.queuedDepthExcludingConfigApplied()
 
         sdk.track("real_event")
 
-        XCTAssertEqual(sdk.status().queueDepth, depthAfterStart + 1)
+        XCTAssertEqual(sdk.queuedDepthExcludingConfigApplied(), depthAfterStart + 1)
         XCTAssertFalse(sink.codes.contains("transport.invalid_event_name"))
         sdk.destroy()
     }

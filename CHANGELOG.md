@@ -29,6 +29,38 @@ package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-11-27
+
+### Upgrading from 0.13.1
+
+- **Pin `exact: "0.13.2"`.** No public API is added, removed or renamed.
+- The SDK now sends one `$config_applied` event per newly applied config version (below). It reaches
+  `onEvent` and counts as an event like the other `$`-prefixed events.
+
+### Added
+
+- **`$config_applied` event.** When a new config version reaches memory, the SDK queues one
+  `$config_applied` event with two properties:
+  - `config_version`: the digits `/v1/config` returns;
+  - `source`: `network` for a fetched body, or `launch_cache` for the cache applied at launch.
+
+  It is stamped with the moment the config was applied, not the flush, so the dashboard can show how long
+  a published config takes to reach devices.
+
+  It is sent once per version and per device:
+  - A 304, an unchanged poll, a repeat of the version the launch cache already applied, and a relaunch on
+    the same cached version send nothing.
+  - The last reported version is recorded only once its event is queued, so a client destroyed in
+    between reports it on the next launch.
+  - That version is cleared when `reset()` switches to a new device, or when a replacement device is
+    swapped in after the server erased the old one, so the new device reports its own first apply.
+    A `reset()` that keeps the device keeps it.
+  - The write is skipped if any reset happened since the apply began.
+  - A config applied before the client finished starting is reported once the client is ready.
+
+  An unresolved (memory-only) body does not report, and a version that is not 1 to 18 digits is never
+  sent.
+
 ## [0.13.1] - 2026-11-26
 
 ### Upgrading from 0.13.0

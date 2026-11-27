@@ -28,6 +28,7 @@ enum StorageScope {
         StorageKeys.sdkConfigCachedAt,
         StorageKeys.sdkConfigFetchedUnder,
         StorageKeys.sdkConfigResolvedFor,
+        StorageKeys.sdkConfigAppliedVersion,
         StorageKeys.deviceRegisteredAppVersion,
         StorageKeys.deviceRegistrationBackoff,
         StorageKeys.legacyDeviceRegistrationBackoffUntil,

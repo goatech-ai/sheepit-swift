@@ -493,6 +493,10 @@ final class AwaitIdentifyTests: IsolatedTestCase {
         let userA = user("a")
         let first = await bounded { await client.identify(userId: userA, timeout: .seconds(5)) }
         XCTAssertEqual(first, .ready, "precondition")
+        // `.ready` is released by the config apply, before the first POST's task has finished; a
+        // same-user identify while it is pending is coalesced into it and sends nothing. The apply
+        // now does a little more work after the release (`$config_applied`), which exposed it.
+        await client.awaitIdentityPostForTesting()
         client.context.markServerHeldUserUnknown()
         AttributionCaptureProtocol.failNextConfigRequests(100)
 

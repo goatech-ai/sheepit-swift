@@ -471,7 +471,7 @@ enum SDKDefaults {
     /// `publish-sdk-swift.yml` refuses to release on a mismatch. The package
     /// is deliberately on `0.x` while the API settles, and `2.0.0` is reserved
     /// for the first stable release — see the CHANGELOG's "Version policy".
-    static let sdkVersion = "0.13.1"
+    static let sdkVersion = "0.13.2"
     /// Stamped on every ingest batch (`context.sdk.name`) so the dashboard can filter /
     /// triage by which SDK sent a given event. Follows the monorepo directory-name
     /// convention (`sdk-js`, `sdk-server`, `sdk-swift`) and is pinned by
@@ -588,6 +588,11 @@ enum StorageKeys {
     /// Written only for a resolved 2xx; absent (a header-less body, or a cache written before this
     /// key) means not resolved, so an erased device is not detected from that cache.
     static let sdkConfigResolvedFor = "gt_config_resolved_for"
+    /// The last `config_version` reported as `$config_applied`. Survives relaunch and a `reset()` that
+    /// keeps the device (a version number, no user data; scoped to the project and environment like
+    /// the cached body): a relaunch on the same cached version must not report it again. Cleared when
+    /// the device changes (`reset()` rotation, C5 replacement): a fresh device reports its first apply.
+    static let sdkConfigAppliedVersion = "gt_config_applied_version"
     /// The `ServerHeldUser` state, as JSON with an explicit `state`. Not cleared by `reset()`:
     /// logout does not change the server's device row. It is what `reset()` reads to decide
     /// whether to switch to a fresh device (`DeviceRotation`).
